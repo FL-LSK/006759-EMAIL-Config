@@ -53,6 +53,10 @@ example.com-mailconf/
 | `-o` / `--output` | 输出目录 | `<domain>-mailconf` |
 | `--force` | 覆盖已有 mailconf 输出目录 | 否 |
 
+`--imap-socket`、`--pop3-socket`、`--smtp-socket` 可选
+`SSL`、`STARTTLS`、`plain`（大小写均可）；不填时 IMAP/POP3 默认 `SSL`，
+SMTP 默认 `STARTTLS`。
+
 不需要 MTA-STS 时：
 
 ```bash

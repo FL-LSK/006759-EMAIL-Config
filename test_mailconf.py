@@ -65,6 +65,11 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(cfg.smtp.socket, "plain")
         self.assertEqual(cfg.smtp.auth, "none")
 
+    def test_socket_choice_is_case_insensitive(self):
+        cfg = make_cfg("--imap-socket", "starttls")
+        self.assertEqual(cfg.imap.socket, "STARTTLS")
+        self.assertEqual(cfg.imap.port, 143)
+
     def test_invalid_domain(self):
         with self.assertRaises(mailconf.MailconfError):
             mailconf.build_config(

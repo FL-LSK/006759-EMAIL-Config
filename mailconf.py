@@ -121,6 +121,20 @@ def _auth(value: str) -> str:
     raise MailconfError(f"认证方式必须是: {', '.join(AUTHS)}")
 
 
+def _socket_arg(value: str) -> str:
+    try:
+        return _socket(value)
+    except MailconfError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _auth_arg(value: str) -> str:
+    try:
+        return _auth(value)
+    except MailconfError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def _port(value: int, label: str) -> int:
     if not 1 <= value <= 65535:
         raise MailconfError(f"{label}必须在 1..65535 之间")
@@ -399,16 +413,40 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--display-name", default="", help="客户端显示名称")
     parser.add_argument("--incoming", choices=("imap", "pop3", "both"), default="imap")
     parser.add_argument("--username", default="%EMAILADDRESS%", help="登录名模板")
-    parser.add_argument("--auth", default="password-cleartext", help="认证方式")
+    parser.add_argument(
+        "--auth",
+        type=_auth_arg,
+        choices=AUTHS,
+        default="password-cleartext",
+        help="认证方式",
+    )
     parser.add_argument("--imap-host", default="")
     parser.add_argument("--imap-port", type=int)
-    parser.add_argument("--imap-socket", default="")
+    parser.add_argument(
+        "--imap-socket",
+        type=_socket_arg,
+        choices=SOCKETS,
+        default=None,
+        help="加密方式（默认 SSL）",
+    )
     parser.add_argument("--pop3-host", default="")
     parser.add_argument("--pop3-port", type=int)
-    parser.add_argument("--pop3-socket", default="")
+    parser.add_argument(
+        "--pop3-socket",
+        type=_socket_arg,
+        choices=SOCKETS,
+        default=None,
+        help="加密方式（默认 SSL）",
+    )
     parser.add_argument("--smtp-host", default="")
     parser.add_argument("--smtp-port", type=int)
-    parser.add_argument("--smtp-socket", default="")
+    parser.add_argument(
+        "--smtp-socket",
+        type=_socket_arg,
+        choices=SOCKETS,
+        default=None,
+        help="加密方式（默认 STARTTLS）",
+    )
     parser.add_argument("--email", default="", help="Autodiscover 固定 LoginName（单邮箱用）")
     parser.add_argument("--mx", action="append", default=[], help="MX 主机，可重复")
     parser.add_argument("--no-mta-sts", action="store_true", help="不生成 MTA-STS")
