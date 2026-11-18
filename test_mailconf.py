@@ -165,13 +165,24 @@ class OutputTests(unittest.TestCase):
             files = mailconf.build_files(cfg)
             mailconf.prepare_output(output, force=False)
             mailconf.write_files(output, files)
-            self.assertEqual(
-                sorted(p.name for p in output.iterdir()),
-                ["autodiscover.xml", "config-v1.1.xml", "dns-txt.txt", "mta-sts.txt"],
+            actual = sorted(
+                str(p.relative_to(output)) for p in output.rglob("*") if p.is_file()
             )
-            ElementTree.parse(output / "config-v1.1.xml")
-            ElementTree.parse(output / "autodiscover.xml")
-            self.assertIn(b"\r\n", (output / "mta-sts.txt").read_bytes())
+            self.assertEqual(
+                actual,
+                [
+                    "dns-txt.txt",
+                    "webroot/.well-known/autoconfig/mail/config-v1.1.xml",
+                    "webroot/.well-known/mta-sts.txt",
+                    "webroot/autodiscover/autodiscover.xml",
+                    "webroot/mail/config-v1.1.xml",
+                ],
+            )
+            ElementTree.parse(output / "webroot/mail/config-v1.1.xml")
+            ElementTree.parse(output / "webroot/autodiscover/autodiscover.xml")
+            self.assertIn(
+                b"\r\n", (output / "webroot/.well-known/mta-sts.txt").read_bytes()
+            )
 
     def test_no_mta_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -182,14 +193,13 @@ class OutputTests(unittest.TestCase):
                 )
             )
             files = mailconf.build_files(cfg)
-            self.assertNotIn("mta-sts.txt", files)
+            self.assertNotIn("webroot/.well-known/mta-sts.txt", files)
             self.assertNotIn("dns-txt.txt", files)
 
     def test_force_replaces_mailconf_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "out"
-            output.mkdir()
-            (output / "config-v1.1.xml").write_text("old", encoding="utf-8")
+            (output / "webroot").mkdir(parents=True)
             mailconf.prepare_output(output, force=True)
             self.assertEqual(list(output.iterdir()), [])
 
@@ -219,7 +229,8 @@ class OutputTests(unittest.TestCase):
                     ["--domain", "example.com", "--mx", "mx1.example.com", "-o", str(output)]
                 )
             self.assertEqual(code, 0)
-            self.assertTrue((output / "config-v1.1.xml").is_file())
+            self.assertTrue((output / "webroot/mail/config-v1.1.xml").is_file())
+            self.assertTrue((output / "webroot/autodiscover/autodiscover.xml").is_file())
             self.assertIn("已生成", stdout.getvalue())
 
 

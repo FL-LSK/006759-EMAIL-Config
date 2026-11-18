@@ -25,9 +25,11 @@ python3 mailconf.py \
 
 ```text
 example.com-mailconf/
-├── config-v1.1.xml
-├── autodiscover.xml
-├── mta-sts.txt
+├── webroot/
+│   ├── mail/config-v1.1.xml
+│   ├── .well-known/autoconfig/mail/config-v1.1.xml
+│   ├── autodiscover/autodiscover.xml
+│   └── .well-known/mta-sts.txt
 └── dns-txt.txt
 ```
 
@@ -61,9 +63,10 @@ python3 mailconf.py --domain example.com --no-mta-sts
 
 | 文件 | 发布地址 |
 | --- | --- |
-| `config-v1.1.xml` | `https://autoconfig.<domain>/mail/config-v1.1.xml` 或 `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml` |
-| `autodiscover.xml` | `https://autodiscover.<domain>/autodiscover/autodiscover.xml` 或 `https://<domain>/autodiscover/autodiscover.xml` |
-| `mta-sts.txt` | `https://mta-sts.<domain>/.well-known/mta-sts.txt` |
+| `webroot/mail/config-v1.1.xml` | `https://autoconfig.<domain>/mail/config-v1.1.xml` |
+| `webroot/.well-known/autoconfig/mail/config-v1.1.xml` | `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml` |
+| `webroot/autodiscover/autodiscover.xml` | `https://autodiscover.<domain>/autodiscover/autodiscover.xml` 或 `https://<domain>/autodiscover/autodiscover.xml` |
+| `webroot/.well-known/mta-sts.txt` | `https://mta-sts.<domain>/.well-known/mta-sts.txt` |
 
 `dns-txt.txt` 中的记录添加到 DNS。
 

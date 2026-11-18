@@ -338,12 +338,19 @@ def render_dns_txt(cfg: Config) -> str:
 
 
 def build_files(cfg: Config) -> dict[str, str | bytes]:
+    autoconfig = render_autoconfig(cfg)
     files: dict[str, str | bytes] = {
-        "config-v1.1.xml": render_autoconfig(cfg),
-        "autodiscover.xml": render_autodiscover(cfg),
+        # autoconfig.<domain>/mail/config-v1.1.xml
+        "webroot/mail/config-v1.1.xml": autoconfig,
+        # <domain>/.well-known/autoconfig/mail/config-v1.1.xml
+        "webroot/.well-known/autoconfig/mail/config-v1.1.xml": autoconfig,
+        # autodiscover.<domain>/autodiscover/autodiscover.xml and
+        # <domain>/autodiscover/autodiscover.xml
+        "webroot/autodiscover/autodiscover.xml": render_autodiscover(cfg),
     }
     if cfg.mode:
-        files["mta-sts.txt"] = render_mta_sts(cfg).encode("ascii")
+        # mta-sts.<domain>/.well-known/mta-sts.txt
+        files["webroot/.well-known/mta-sts.txt"] = render_mta_sts(cfg).encode("ascii")
     if cfg.mode or cfg.tlsrpt:
         files["dns-txt.txt"] = render_dns_txt(cfg)
     return files
@@ -362,11 +369,10 @@ def prepare_output(output: Path, force: bool) -> Path:
             resolved = output.resolve()
             if resolved in {Path("/"), Path.home().resolve(), Path.cwd().resolve()}:
                 raise MailconfError(f"拒绝删除危险目录: {resolved}")
-            if not any((output / name).is_file() for name in (
-                "config-v1.1.xml",
-                "autodiscover.xml",
-                "mta-sts.txt",
-            )):
+            if not (output / "webroot").is_dir() and not any(
+                (output / name).is_file()
+                for name in ("config-v1.1.xml", "autodiscover.xml", "mta-sts.txt")
+            ):
                 raise MailconfError(f"拒绝覆盖非 mailconf 输出目录: {output}")
             shutil.rmtree(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -376,6 +382,7 @@ def prepare_output(output: Path, force: bool) -> Path:
 def write_files(output: Path, files: dict[str, str | bytes]) -> None:
     for name, content in files.items():
         path = output / name
+        path.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(content, bytes):
             path.write_bytes(content)
         else:
