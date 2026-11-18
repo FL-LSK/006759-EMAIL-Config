@@ -46,7 +46,7 @@ example.com-mailconf/
 | `--username` | 登录名模板 | `%EMAILADDRESS%` |
 | `--auth` | 认证方式 | `password-cleartext` |
 | `--email` | 静态 Autodiscover 的固定登录名 | 不写入 |
-| `--mx` | MX 主机，可重复 | 必填（除非 `--no-mta-sts`） |
+| `--mx` | MX 主机，可重复或用逗号分隔 | 必填（除非 `--no-mta-sts`） |
 | `--mta-sts-mode` | `testing`、`enforce`、`none` | `testing` |
 | `--max-age` | 策略缓存秒数 | testing 86400，enforce 604800 |
 | `--tlsrpt` | TLS 报告邮箱 | 不生成记录 |
@@ -56,6 +56,13 @@ example.com-mailconf/
 `--imap-socket`、`--pop3-socket`、`--smtp-socket` 可选
 `SSL`、`STARTTLS`、`plain`（大小写均可）；不填时 IMAP/POP3 默认 `SSL`，
 SMTP 默认 `STARTTLS`。
+
+多个 MX 两种写法都可以：
+
+```bash
+--mx hzmx01.mxmail.netease.com --mx hzmx02.mxmail.netease.com
+--mx hzmx01.mxmail.netease.com,hzmx02.mxmail.netease.com
+```
 
 不需要 MTA-STS 时：
 

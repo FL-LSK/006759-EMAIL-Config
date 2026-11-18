@@ -181,10 +181,19 @@ def build_config(args: argparse.Namespace) -> Config:
     max_age = 0
     policy_id: str | None = None
     if not args.no_mta_sts:
-        if not args.mx:
-            raise MailconfError("MTA-STS 需要 --mx（可重复），或使用 --no-mta-sts 关闭")
+        mx_values = [
+            part.strip()
+            for item in args.mx
+            for part in re.split(r"[,，]", item)
+            if part.strip()
+        ]
+        if not mx_values:
+            raise MailconfError(
+                "MTA-STS 需要 --mx（可重复，或用逗号分隔），"
+                "或使用 --no-mta-sts 关闭"
+            )
         mode = args.mta_sts_mode
-        mx = tuple(dict.fromkeys(_host(item, "MX 主机") for item in args.mx))
+        mx = tuple(dict.fromkeys(_host(item, "MX 主机") for item in mx_values))
         max_age = _max_age(args.max_age or (604800 if mode == "enforce" else 86400))
         if args.mta_sts_id:
             if not _POLICY_ID.match(args.mta_sts_id):
@@ -448,7 +457,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="加密方式（默认 STARTTLS）",
     )
     parser.add_argument("--email", default="", help="Autodiscover 固定 LoginName（单邮箱用）")
-    parser.add_argument("--mx", action="append", default=[], help="MX 主机，可重复")
+    parser.add_argument(
+        "--mx",
+        action="append",
+        default=[],
+        help="MX 主机，可重复或逗号分隔",
+    )
     parser.add_argument("--no-mta-sts", action="store_true", help="不生成 MTA-STS")
     parser.add_argument("--mta-sts-mode", choices=MODES, default="testing")
     parser.add_argument("--max-age", type=int, help="MTA-STS max_age 秒数")

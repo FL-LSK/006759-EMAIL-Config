@@ -55,6 +55,20 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual([s.kind for s in cfg.servers], ["imap", "pop3"])
         self.assertEqual(cfg.pop3.port, 995)
 
+    def test_multiple_mx_can_be_comma_separated(self):
+        cfg = make_cfg("--mx", "mx2.example.com,mx3.example.com")
+        self.assertEqual(
+            cfg.mx,
+            ("mx1.example.com", "mx2.example.com", "mx3.example.com"),
+        )
+
+    def test_multiple_mx_can_use_repeated_options(self):
+        cfg = make_cfg("--mx", "mx2.example.com", "--mx", "mx3.example.com")
+        self.assertEqual(
+            cfg.mx,
+            ("mx1.example.com", "mx2.example.com", "mx3.example.com"),
+        )
+
     def test_custom_ports_and_plain_auth(self):
         cfg = make_cfg(
             "--smtp-socket", "plain",
