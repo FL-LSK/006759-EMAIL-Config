@@ -1,0 +1,19 @@
+{
+  "name": "mailconf-worker",
+  "version": "3.0.0",
+  "private": true,
+  "description": "Cloudflare Worker that generates mail auto-configuration files from secrets",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "build": "node scripts/build.js",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

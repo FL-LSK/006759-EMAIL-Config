@@ -1,5 +1,0 @@
-version: STSv1
-mode: testing
-mx: mx1.example.com
-mx: mx2.example.com
-max_age: 86400

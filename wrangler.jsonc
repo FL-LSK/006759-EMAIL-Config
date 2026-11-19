@@ -1,0 +1,24 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mailconf",
+  "main": "src/index.js",
+  "compatibility_date": "2025-01-01",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+
+  // 参数请用 `wrangler secret put` 设置，不要写在这里。
+  //
+  // 部署到自己的域名时，取消下面示例的注释并把 example.com 换成你的域名。
+  // 注意不要写成 "example.com/*"，否则会接管主域的所有请求。
+  // 主域只拦截 autoconfig 和 autodiscover 两个路径，避免影响其他 .well-known 端点。
+  // 最后一项如果不需要保留逗号，请自行调整。
+  "routes": [
+    // { "pattern": "example.com/.well-known/autoconfig/*", "zone_name": "example.com" },
+    // { "pattern": "example.com/autodiscover/*", "zone_name": "example.com" },
+    // { "pattern": "autoconfig.example.com", "custom_domain": true },
+    // { "pattern": "autodiscover.example.com", "custom_domain": true },
+    // { "pattern": "mta-sts.example.com", "custom_domain": true }
+  ]
+}
