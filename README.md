@@ -206,7 +206,8 @@ npm test
 ```text
 src/
 ├── config.js    # 环境变量解析与校验
-├── render.js    # autoconfig / autodiscover / MTA-STS / DNS 渲染
+├── xml.js       # 极简 XML 构造器（转义、缩进、序列化）
+├── render.js    # 用节点树构造 autoconfig / autodiscover，并渲染 MTA-STS / DNS
 └── index.js     # Worker 入口与路由
 scripts/
 └── build.js     # 可选：本地静态构建

@@ -1,25 +1,43 @@
 /**
  * 把已校验的配置渲染成各类邮件自动配置文件。
  *
+ * XML 由 ./xml.js 的构造器生成，这里只描述节点结构。
  * 纯函数（policyId / renderDnsTxt / buildFiles 为异步，因为使用 Web Crypto）。
  */
 
 import { MailconfError } from "./config.js";
+import { element as el, serialize } from "./xml.js";
 
-function xmlText(value) {
-  return String(value)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+const AUTOCONFIG_DECLARATION = '<?xml version="1.0" encoding="UTF-8"?>';
+const AUTODISCOVER_DECLARATION = '<?xml version="1.0" encoding="utf-8"?>';
+const AUTODISCOVER_NS =
+  "http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006";
+const AUTODISCOVER_RESPONSE_NS =
+  "http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a";
+
+function serverElement(tag, server) {
+  return el(tag, { type: server.kind }, [
+    el("hostname", {}, server.host),
+    el("port", {}, server.port),
+    el("socketType", {}, server.socket),
+    el("username", {}, server.username),
+    el("authentication", {}, server.auth),
+  ]);
 }
 
-function xmlAttr(value) {
-  return xmlText(value)
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;")
-    .replace(/\t/g, "&#9;")
-    .replace(/\n/g, "&#10;")
-    .replace(/\r/g, "&#13;");
+/**
+ * 构造 Thunderbird autoconfig 的节点树。
+ * @param {import("./config.js").MailConfig} cfg
+ */
+function autoconfigDocument(cfg) {
+  return el("clientConfig", { version: "1.1" }, [
+    el("emailProvider", { id: cfg.domain }, [
+      el("domain", {}, cfg.domain),
+      el("displayName", {}, cfg.displayName),
+      ...cfg.servers.map((server) => serverElement("incomingServer", server)),
+      serverElement("outgoingServer", cfg.smtp),
+    ]),
+  ]);
 }
 
 /**
@@ -27,36 +45,7 @@ function xmlAttr(value) {
  * @param {import("./config.js").MailConfig} cfg
  */
 export function renderAutoconfig(cfg) {
-  const lines = [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<clientConfig version="1.1">',
-    `  <emailProvider id="${xmlAttr(cfg.domain)}">`,
-    `    <domain>${xmlText(cfg.domain)}</domain>`,
-    `    <displayName>${xmlText(cfg.displayName)}</displayName>`,
-  ];
-  for (const server of cfg.servers) {
-    lines.push(
-      `    <incomingServer type="${xmlAttr(server.kind)}">`,
-      `      <hostname>${xmlText(server.host)}</hostname>`,
-      `      <port>${server.port}</port>`,
-      `      <socketType>${xmlText(server.socket)}</socketType>`,
-      `      <username>${xmlText(server.username)}</username>`,
-      `      <authentication>${xmlText(server.auth)}</authentication>`,
-      "    </incomingServer>",
-    );
-  }
-  lines.push(
-    '    <outgoingServer type="smtp">',
-    `      <hostname>${xmlText(cfg.smtp.host)}</hostname>`,
-    `      <port>${cfg.smtp.port}</port>`,
-    `      <socketType>${xmlText(cfg.smtp.socket)}</socketType>`,
-    `      <username>${xmlText(cfg.smtp.username)}</username>`,
-    `      <authentication>${xmlText(cfg.smtp.auth)}</authentication>`,
-    "    </outgoingServer>",
-    "  </emailProvider>",
-    "</clientConfig>",
-  );
-  return lines.join("\n") + "\n";
+  return serialize(autoconfigDocument(cfg), AUTOCONFIG_DECLARATION);
 }
 
 function encryption(socket) {
@@ -65,29 +54,45 @@ function encryption(socket) {
   return ["off", "None"];
 }
 
-function protocol(server, email) {
+function protocolElement(server, email) {
   const [ssl, encryptionName] = encryption(server.socket);
-  const lines = [
-    "      <Protocol>",
-    `        <Type>${xmlText(server.kind.toUpperCase())}</Type>`,
-    `        <Server>${xmlText(server.host)}</Server>`,
-    `        <Port>${server.port}</Port>`,
-    "        <DomainRequired>off</DomainRequired>",
+  const children = [
+    el("Type", {}, server.kind.toUpperCase()),
+    el("Server", {}, server.host),
+    el("Port", {}, server.port),
+    el("DomainRequired", {}, "off"),
   ];
   if (email) {
-    lines.push(`        <LoginName>${xmlText(email)}</LoginName>`);
+    children.push(el("LoginName", {}, email));
   }
-  lines.push(
-    "        <SPA>off</SPA>",
-    `        <SSL>${ssl}</SSL>`,
-    `        <Encryption>${encryptionName}</Encryption>`,
-    `        <AuthRequired>${server.auth === "none" ? "off" : "on"}</AuthRequired>`,
+  children.push(
+    el("SPA", {}, "off"),
+    el("SSL", {}, ssl),
+    el("Encryption", {}, encryptionName),
+    el("AuthRequired", {}, server.auth === "none" ? "off" : "on"),
   );
   if (server.kind === "smtp") {
-    lines.push("        <UsePOPAuth>off</UsePOPAuth>", "        <SMTPLast>off</SMTPLast>");
+    children.push(el("UsePOPAuth", {}, "off"), el("SMTPLast", {}, "off"));
   }
-  lines.push("      </Protocol>");
-  return lines;
+  return el("Protocol", {}, children);
+}
+
+/**
+ * 构造 Outlook Autodiscover 的节点树。
+ * @param {import("./config.js").MailConfig} cfg
+ */
+function autodiscoverDocument(cfg) {
+  return el("Autodiscover", { xmlns: AUTODISCOVER_NS }, [
+    el("Response", { xmlns: AUTODISCOVER_RESPONSE_NS }, [
+      el("Account", {}, [
+        el("AccountType", {}, "email"),
+        el("Action", {}, "settings"),
+        ...[...cfg.servers, cfg.smtp].map((server) =>
+          protocolElement(server, cfg.email),
+        ),
+      ]),
+    ]),
+  ]);
 }
 
 /**
@@ -95,19 +100,7 @@ function protocol(server, email) {
  * @param {import("./config.js").MailConfig} cfg
  */
 export function renderAutodiscover(cfg) {
-  const lines = [
-    '<?xml version="1.0" encoding="utf-8"?>',
-    '<Autodiscover xmlns="http://schemas.microsoft.com/exchange/autodiscover/responseschema/2006">',
-    '  <Response xmlns="http://schemas.microsoft.com/exchange/autodiscover/outlook/responseschema/2006a">',
-    "    <Account>",
-    "      <AccountType>email</AccountType>",
-    "      <Action>settings</Action>",
-  ];
-  for (const server of [...cfg.servers, cfg.smtp]) {
-    lines.push(...protocol(server, cfg.email));
-  }
-  lines.push("    </Account>", "  </Response>", "</Autodiscover>");
-  return lines.join("\n") + "\n";
+  return serialize(autodiscoverDocument(cfg), AUTODISCOVER_DECLARATION);
 }
 
 /**
