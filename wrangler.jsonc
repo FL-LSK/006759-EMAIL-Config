@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mailconf",
+  "main": "src/index.js",
+  "compatibility_date": "2025-01-01",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true
+  },
+  "routes": [
+    { "pattern": "autoconfig.006759.xyz", "custom_domain": true },
+    { "pattern": "autodiscover.006759.xyz", "custom_domain": true },
+    { "pattern": "mta-sts.006759.xyz", "custom_domain": true }
+  ]
+}

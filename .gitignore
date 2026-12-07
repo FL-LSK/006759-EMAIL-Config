@@ -11,16 +11,18 @@ Thumbs.db
 .env.*
 !.env.example
 .claude/settings.local.json
+.dev.vars
 
 # 日志与临时文件
 *.log
 *.tmp
 tmp/
 
-# 依赖与构建产物（按项目语言补充）
+# 依赖与构建产物
 node_modules/
 dist/
 build/
+.wrangler/
 __pycache__/
 *.py[cod]
 .venv/
