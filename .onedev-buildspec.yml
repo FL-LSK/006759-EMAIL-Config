@@ -1,0 +1,89 @@
+version: 59
+
+jobs:
+- name: Sync
+  executeInSandbox: false
+  steps:
+  - type: CheckoutStep
+    name: Checkout
+    cloneCredential:
+      type: DefaultCredential
+    condition: SUCCESSFUL
+
+  - type: CommandStep
+    name: Merge and push upstream
+    runInContainer: true
+    image: bitnami/git:latest
+    interpreter:
+      type: PosixInterpreter
+      shell: sh
+      commands: |
+        set -eu
+
+        source_branch='@property:SOURCE_BRANCH@'
+        target_branch='@property:TARGET_BRANCH@'
+        [ -n "$source_branch" ] && [ -n "$target_branch" ] && [ "$source_branch" != "$target_branch" ] || {
+          echo "分支配置无效"; exit 1;
+        }
+
+        identity='@property:GIT_IDENTITY@'
+        git_name="${identity%%@@*}"
+        case "$identity" in
+          *@@*) [ -n "$git_name" ] && [ -n "${identity#*@@}" ] || { echo "GIT_IDENTITY 无效"; exit 1; } ;;
+          *) echo "GIT_IDENTITY 无效"; exit 1 ;;
+        esac
+        git config user.name "$git_name"
+        git config user.email "$identity"
+
+        upstream_repo='@property:UPSTREAM_REPO@'
+        case "$upstream_repo" in
+          http://*|https://*) ;;
+          *) echo "UPSTREAM_REPO 必须是 http(s) 地址"; exit 1 ;;
+        esac
+
+        UPSTREAM_USERNAME="$identity"
+        UPSTREAM_PASSWORD='@secret:UPSTREAM_PASSWORD@'
+        [ -n "$UPSTREAM_PASSWORD" ] || { echo "缺少 job secret UPSTREAM_PASSWORD"; exit 1; }
+        export UPSTREAM_USERNAME UPSTREAM_PASSWORD
+
+        upstream_git() {
+          git -c credential.helper='!f() { echo "username=${UPSTREAM_USERNAME}"; echo "password=${UPSTREAM_PASSWORD}"; }; f' "$@@"
+        }
+
+        git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
+        git show-ref --verify --quiet "refs/remotes/origin/$source_branch" || {
+          echo "源分支 origin/$source_branch 不存在"; exit 1;
+        }
+
+        refs=$(upstream_git ls-remote --heads "$upstream_repo" "refs/heads/$target_branch") || {
+          echo "无法读取上游仓库，请检查地址、证书与凭据"; exit 1;
+        }
+        if [ -n "$refs" ]; then
+          upstream_git fetch --no-tags "$upstream_repo" "+refs/heads/$target_branch:refs/remotes/upstream/$target_branch"
+        fi
+
+        if git show-ref --verify --quiet "refs/remotes/upstream/$target_branch"; then
+          base="refs/remotes/upstream/$target_branch"
+        elif git show-ref --verify --quiet "refs/remotes/origin/$target_branch"; then
+          base="origin/$target_branch"
+        else
+          base="origin/$source_branch"
+        fi
+        git checkout -B "$target_branch" "$base"
+        git branch -f "$source_branch" "origin/$source_branch"
+
+        if ! git merge-base --is-ancestor "$source_branch" "$target_branch"; then
+          source_repo=$(git remote get-url origin)
+          git merge --no-ff -m "Merge branch '$source_branch' of $source_repo" "$source_branch"
+        fi
+
+        force_flag=""
+        if [ '@property:FORCE_PUSH@' = "true" ]; then
+          echo "FORCE_PUSH=true"
+          force_flag="--force"
+        fi
+        upstream_git push $force_flag "$upstream_repo" "HEAD:$target_branch"
+    runAs: 0:0
+    condition: SUCCESSFUL
+  retryCondition: never
+  timeout: 14400

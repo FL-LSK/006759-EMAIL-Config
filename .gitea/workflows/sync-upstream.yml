@@ -1,0 +1,181 @@
+name: Sync rc to main and push upstream
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_repo:
+        description: "上游仓库 HTTPS 地址；留空时使用变量 UPSTREAM_REPO"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: gitea-runner
+    env:
+      SOURCE_BRANCH: ${{ gitea.ref_name }}
+      TARGET_BRANCH_VAR: ${{ vars.TARGET_BRANCH }}
+      UPSTREAM_REPO_INPUT: ${{ inputs.upstream_repo }}
+      UPSTREAM_REPO_VAR: ${{ vars.UPSTREAM_REPO }}
+      UPSTREAM_USERNAME: ${{ vars.GIT_IDENTITY }}
+      UPSTREAM_PASSWORD: ${{ secrets.UPSTREAM_PASSWORD }}
+      FORCE_PUSH: ${{ vars.FORCE_PUSH }}
+      GIT_IDENTITY: ${{ vars.GIT_IDENTITY }}
+      GITEA_SERVER_URL: ${{ gitea.server_url }}
+      GITEA_REPOSITORY: ${{ gitea.repository }}
+      GITEA_TOKEN: ${{ secrets.GITEA_TOKEN }}
+
+    steps:
+      - name: Checkout
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEA_TOKEN:-}" ]; then
+            echo "::error::缺少内置 GITEA_TOKEN，无法克隆当前仓库"
+            exit 1
+          fi
+          server_url="${GITEA_SERVER_URL%/}"
+          case "$server_url" in
+            https://*)
+              clone_url="https://oauth2:${GITEA_TOKEN}@${server_url#https://}/${GITEA_REPOSITORY}.git"
+              ;;
+            http://*)
+              clone_url="http://oauth2:${GITEA_TOKEN}@${server_url#http://}/${GITEA_REPOSITORY}.git"
+              ;;
+            *)
+              echo "::error::GITEA_SERVER_URL 无效：$server_url"
+              exit 1
+              ;;
+          esac
+          git clone "$clone_url" source
+
+      - name: Fetch upstream target
+        working-directory: source
+        run: |
+          set -euo pipefail
+          target_branch="${TARGET_BRANCH_VAR:-main}"
+          upstream_repo="${UPSTREAM_REPO_INPUT:-${UPSTREAM_REPO_VAR:-}}"
+          if [ -z "$upstream_repo" ]; then
+            echo "::error::请配置仓库变量 UPSTREAM_REPO 或 upstream_repo 输入"
+            exit 1
+          fi
+          case "$upstream_repo" in
+            https://*|http://*) ;;
+            *)
+              echo "::error::upstream_repo 必须是 http(s) 地址：$upstream_repo"
+              exit 1
+              ;;
+          esac
+          if [ -z "${UPSTREAM_USERNAME:-}" ] || [ -z "${UPSTREAM_PASSWORD:-}" ]; then
+            echo "::error::请配置仓库变量 GIT_IDENTITY 和密钥 UPSTREAM_PASSWORD"
+            exit 1
+          fi
+          upstream_git() {
+            git -c credential.helper='!f() { echo "username=${UPSTREAM_USERNAME}"; echo "password=${UPSTREAM_PASSWORD}"; }; f' "$@"
+          }
+          refs_file=$(mktemp)
+          trap 'rm -f "$refs_file"' EXIT
+          if ! upstream_git ls-remote --heads "$upstream_repo" "refs/heads/$target_branch" >"$refs_file"; then
+            echo "::error::无法读取上游仓库，请检查地址与凭据"
+            exit 1
+          fi
+          if [ -s "$refs_file" ]; then
+            upstream_git fetch --no-tags "$upstream_repo" "+refs/heads/$target_branch:refs/remotes/upstream/$target_branch"
+            echo "已获取上游 $target_branch"
+          else
+            echo "上游不存在 $target_branch，将回退到 origin 或源分支"
+          fi
+
+      - name: Prepare branches
+        working-directory: source
+        run: |
+          set -euo pipefail
+          target_branch="${TARGET_BRANCH_VAR:-main}"
+          if [ -z "${SOURCE_BRANCH:-}" ]; then
+            echo "::error::无法从仓库上下文获取源分支"
+            exit 1
+          fi
+          if [ "$SOURCE_BRANCH" = "$target_branch" ]; then
+            echo "::error::源分支与目标分支不能相同"
+            exit 1
+          fi
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          if ! git show-ref --verify --quiet "refs/remotes/origin/$SOURCE_BRANCH"; then
+            echo "::error::源分支 origin/$SOURCE_BRANCH 不存在"
+            exit 1
+          fi
+          identity="${GIT_IDENTITY:-}"
+          case "$identity" in
+            *@*) ;;
+            *)
+              echo "::error::请配置仓库变量 GIT_IDENTITY（邮箱地址）"
+              exit 1
+              ;;
+          esac
+          git_name="${identity%%@*}"
+          if [ -z "$git_name" ] || [ -z "${identity#*@}" ]; then
+            echo "::error::请配置仓库变量 GIT_IDENTITY（邮箱地址）"
+            exit 1
+          fi
+          git config user.name "$git_name"
+          git config user.email "$identity"
+          if git show-ref --verify --quiet "refs/remotes/upstream/$target_branch"; then
+            echo "基于上游 $target_branch 创建本地分支"
+            git checkout -B "$target_branch" "refs/remotes/upstream/$target_branch"
+          elif git show-ref --verify --quiet "refs/remotes/origin/$target_branch"; then
+            echo "上游无 $target_branch，基于 origin/$target_branch 创建本地分支"
+            git checkout -B "$target_branch" "origin/$target_branch"
+          else
+            echo "上游与 origin 均无 $target_branch，基于 origin/$SOURCE_BRANCH 创建"
+            git checkout -B "$target_branch" "origin/$SOURCE_BRANCH"
+          fi
+          git branch -f "$SOURCE_BRANCH" "origin/$SOURCE_BRANCH"
+          echo "准备完成：$SOURCE_BRANCH -> $target_branch"
+
+      - name: Merge source into target
+        working-directory: source
+        run: |
+          set -euo pipefail
+          target_branch="${TARGET_BRANCH_VAR:-main}"
+          if git merge-base --is-ancestor "$SOURCE_BRANCH" "$target_branch"; then
+            echo "$target_branch 已包含 $SOURCE_BRANCH，无需合并"
+            exit 0
+          fi
+          server_url="${GITEA_SERVER_URL%/}"
+          source_repo="$server_url/$GITEA_REPOSITORY.git"
+          merge_subject="Merge branch '$SOURCE_BRANCH' of $source_repo"
+          echo "合并提交主题：$merge_subject"
+          git merge --no-ff -m "$merge_subject" "$SOURCE_BRANCH"
+          git log -1 --format='%h %s'
+
+      - name: Push to upstream
+        working-directory: source
+        run: |
+          set -euo pipefail
+          target_branch="${TARGET_BRANCH_VAR:-main}"
+          upstream_repo="${UPSTREAM_REPO_INPUT:-${UPSTREAM_REPO_VAR:-}}"
+          if [ -z "$upstream_repo" ]; then
+            echo "::error::请配置仓库变量 UPSTREAM_REPO 或 upstream_repo 输入"
+            exit 1
+          fi
+          if [ -z "${UPSTREAM_USERNAME:-}" ] || [ -z "${UPSTREAM_PASSWORD:-}" ]; then
+            echo "::error::请配置仓库变量 GIT_IDENTITY 和密钥 UPSTREAM_PASSWORD"
+            exit 1
+          fi
+          case "$upstream_repo" in
+            https://*|http://*) ;;
+            *)
+              echo "::error::upstream_repo 必须是 http(s) 地址：$upstream_repo"
+              exit 1
+              ;;
+          esac
+          force_flag=""
+          if [ "${FORCE_PUSH:-false}" = "true" ]; then
+            echo "::warning::FORCE_PUSH=true，将强制覆盖上游 $target_branch"
+            force_flag="--force"
+          fi
+          # shellcheck disable=SC2086
+          git -c credential.helper='!f() { echo "username=${UPSTREAM_USERNAME}"; echo "password=${UPSTREAM_PASSWORD}"; }; f' \
+            push $force_flag "$upstream_repo" "HEAD:${target_branch}"
+          echo "已推送 $target_branch 到 $upstream_repo"
