@@ -40,7 +40,7 @@ Worker Secret / 环境变量
 | `config-v1.1.xml` | Thunderbird / 兼容 autoconfig 的客户端 |
 | `autodiscover.xml` | Outlook Autodiscover（POX） |
 | `mta-sts.txt` | MTA-STS 策略，CRLF 换行，符合 RFC 8461 |
-| `dns-txt.txt` | `_mta-sts`、`_smtp._tls` 的 DNS TXT 记录 |
+| `dns-txt.txt` | 本地构建生成的 DNS TXT 记录（不是 HTTP 端点） |
 
 ## 端点
 
@@ -52,16 +52,13 @@ Worker Secret / 环境变量
 | `https://autoconfig.<domain>/.well-known/autoconfig/mail/config-v1.1.xml` | GET / HEAD | 同上 |
 | `https://autodiscover.<domain>/autodiscover/autodiscover.xml` | GET / HEAD / POST | Outlook Autodiscover |
 | `https://mta-sts.<domain>/.well-known/mta-sts.txt` | GET / HEAD | MTA-STS 策略（启用 MTA-STS 时） |
-| `https://autoconfig.<domain>/dns-txt.txt` | GET / HEAD | DNS TXT 记录（启用 MTA-STS 或 TLS-RPT 时） |
-| `https://autoconfig.<domain>/` | GET / HEAD | 纯文本端点索引 |
 
 说明：
 
 - 路径大小写不敏感，`/Autodiscover/Autodiscover.xml` 也可以。
 - Worker 也实现了主域下的 `/.well-known/autoconfig/...` 和 `/autodiscover/...`
   路径，但默认路由不绑定主域，避免拦截主站请求。
-- 配置响应默认 `Cache-Control: public, max-age=300`；索引和错误响应为
-  `no-store`。
+- 配置响应默认 `Cache-Control: public, max-age=300`；错误响应为 `no-store`。
 - XML 配置响应使用 `text/xml; charset=utf-8`，MTA-STS 策略使用
   `text/plain; charset=us-ascii`。
 - 不支持的方法返回 `405` 和 `Allow`；未知路径或未绑定 Host 返回 `404`；
@@ -138,7 +135,7 @@ python3 scripts/scaffold.py --use-existing
 
 - `name`、`main`、`compatibility_date`、`workers_dev`、可观测性
 - 三个子域自定义域路由；启用 MTA-STS 时才生成 `mta-sts.<domain>`
-- **不生成根域路由**，也不会生成单独的 `dns-txt.txt` 路由
+- **不生成根域路由**；TXT 记录由本地构建生成，Worker 不提供 dns-txt 端点
 
 `.dev.vars`：
 
@@ -257,10 +254,12 @@ npx wrangler tail
 ### 4. 添加 DNS TXT 记录
 
 MTA-STS 需要 `_mta-sts` TXT 记录，TLS-RPT 需要 `_smtp._tls` TXT 记录。
-部署后访问任意已绑定子域：
+Worker 不提供 `dns-txt.txt` 端点，使用本地构建脚本生成（确保 `.dev.vars` 中是
+部署时使用的参数）：
 
 ```bash
-curl -s https://autoconfig.<domain>/dns-txt.txt
+node scripts/build.js --env-file .dev.vars -o dist
+cat dist/dns-txt.txt
 ```
 
 输出示例：
@@ -274,8 +273,8 @@ _smtp._tls.example.com. 300 IN TXT "v=TLSRPTv1; rua=mailto:tlsrpt@example.com"
 把记录添加到 DNS 服务商。`_mta-sts` 的 `id` 默认取策略内容 SHA-256 的
 前 16 位十六进制；策略内容变化后 `id` 会变化，需要同步更新 TXT 记录。
 
-如果只启用了 TLS-RPT，`dns-txt.txt` 只包含 `_smtp._tls` 记录；MTA-STS 和
-TLS-RPT 都未启用时该端点返回 `404`。
+如果只启用了 TLS-RPT，`dist/dns-txt.txt` 只包含 `_smtp._tls` 记录；
+MTA-STS 和 TLS-RPT 都未启用时不会生成该文件。
 
 ### 5. 验证
 
@@ -283,12 +282,9 @@ TLS-RPT 都未启用时该端点返回 `404`。
 curl -s https://autoconfig.<domain>/mail/config-v1.1.xml
 curl -s https://autodiscover.<domain>/autodiscover/autodiscover.xml
 curl -s https://mta-sts.<domain>/.well-known/mta-sts.txt
-curl -s https://autoconfig.<domain>/dns-txt.txt
 dig +short TXT _mta-sts.<domain>
 dig +short TXT _smtp._tls.<domain>
 ```
-
-也可以直接打开 `https://autoconfig.<domain>/` 查看当前启用的端点索引。
 
 ## 配置参考
 
@@ -367,8 +363,6 @@ http://localhost:8787/mail/config-v1.1.xml
 http://localhost:8787/.well-known/autoconfig/mail/config-v1.1.xml
 http://localhost:8787/autodiscover/autodiscover.xml
 http://localhost:8787/.well-known/mta-sts.txt
-http://localhost:8787/dns-txt.txt
-http://localhost:8787/
 ```
 
 Host 校验默认放行 `localhost`、`127.0.0.1`、`::1` 和 `*.workers.dev`。
@@ -410,7 +404,7 @@ dist/
 ## 测试
 
 ```bash
-npm test          # Worker JS 测试，65 个
+npm test          # Worker JS 测试，64 个
 npm run test:py   # 脚手架 Python 测试，27 个
 npm run test:all  # 全部
 ```
