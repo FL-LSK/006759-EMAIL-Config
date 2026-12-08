@@ -83,8 +83,12 @@ async function readJsonConfig(path) {
   const env = {};
   for (const [key, value] of Object.entries(parsed)) {
     if (value === null || value === undefined) continue;
+    if (Array.isArray(value)) {
+      env[key] = value.map((item) => String(item)).join(",");
+      continue;
+    }
     if (typeof value === "object") {
-      throw new MailconfError(`${key} 必须是字符串、数字或布尔值`);
+      throw new MailconfError(`${key} 必须是字符串、数字、布尔值或数组`);
     }
     env[key] = String(value);
   }
