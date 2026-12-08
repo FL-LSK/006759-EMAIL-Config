@@ -319,6 +319,21 @@ class RenderTests(unittest.TestCase):
 
 
 class FileTests(unittest.TestCase):
+    def test_load_defaults_ignores_existing_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dev_vars = Path(tmp) / ".dev.vars"
+            dev_vars.write_text("MAIL_DOMAIN=lskinst.com\n", encoding="utf-8")
+            wrangler = Path(tmp) / "wrangler.jsonc"
+            wrangler.write_text('{"name": "old"}', encoding="utf-8")
+
+            existing, base = scaffold.load_defaults(False, dev_vars, wrangler)
+            self.assertEqual(existing, {})
+            self.assertEqual(base, {})
+
+            existing, base = scaffold.load_defaults(True, dev_vars, wrangler)
+            self.assertEqual(existing["MAIL_DOMAIN"], "lskinst.com")
+            self.assertEqual(base["name"], "old")
+
     def test_load_env_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / ".dev.vars"
