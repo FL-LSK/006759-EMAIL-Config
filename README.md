@@ -39,7 +39,11 @@ python3 scripts/scaffold.py
 - `wrangler.jsonc`：Worker 名称和三个子域的自定义域路由，不生成根域路由或 `dns-txt.txt` 路由
 - `.dev.vars`：本地开发参数，已被 `.gitignore` 忽略
 
-再次运行时会把现有 `wrangler.jsonc` 和 `.dev.vars` 作为默认值。常用选项：
+再次运行时会把现有 `wrangler.jsonc` 和 `.dev.vars` 作为默认值。
+
+固定选项（接收协议、加密方式、认证方式、MTA-STS 模式、是否启用 MTA-STS）
+使用数字菜单选择，直接回车采用默认值；未提供现有配置时，邮箱域名默认示例为
+`example.com`。常用选项：
 
 ```bash
 python3 scripts/scaffold.py --dry-run      # 只预览，不写入
