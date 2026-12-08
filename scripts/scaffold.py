@@ -397,19 +397,34 @@ def _ask_choice(
     default: str,
     normalizer: Callable[[str], str],
 ) -> str:
-    hint = f" [{default}]" if default else ""
+    if default not in choices:
+        default = choices[0]
+    default_index = choices.index(default) + 1
+    menu = [f"{label}:"]
+    for index, choice in enumerate(choices, 1):
+        suffix = " (默认)" if choice == default else ""
+        menu.append(f"  {index}) {choice}{suffix}")
+    prompt = "\n".join(menu) + (
+        f"\n请选择 [1-{len(choices)}] [{default_index}]: "
+    )
     while True:
-        raw = input_fn(f"{label} ({'/'.join(choices)}){hint}: ").strip()
-        value = raw if raw else default
+        raw = input_fn(prompt).strip()
+        if not raw:
+            return choices[default_index - 1]
+        if raw.isdigit():
+            index = int(raw)
+            if 1 <= index <= len(choices):
+                return choices[index - 1]
+            print_fn(f"请输入 1..{len(choices)} 之间的序号。")
+            continue
         try:
-            result = normalizer(value)
+            result = normalizer(raw)
         except ScaffoldError as exc:
             print_fn(str(exc))
             continue
-        if result not in choices:
-            print_fn(f"请选择: {', '.join(choices)}")
-            continue
-        return result
+        if result in choices:
+            return result
+        print_fn(f"请输入序号或选项值: {', '.join(choices)}")
 
 
 def _ask_int(
@@ -440,16 +455,22 @@ def _ask_bool(
     label: str,
     default: bool,
 ) -> bool:
-    hint = "Y/n" if default else "y/N"
+    default_index = 1 if default else 2
+    menu = [
+        f"{label}:",
+        f"  1) 是{' (默认)' if default else ''}",
+        f"  2) 否{' (默认)' if not default else ''}",
+    ]
+    prompt = "\n".join(menu) + f"\n请选择 [1-2] [{default_index}]: "
     while True:
-        raw = input_fn(f"{label} [{hint}]: ").strip().lower()
+        raw = input_fn(prompt).strip().lower()
         if not raw:
             return default
-        if raw in ("y", "yes", "是", "1", "true"):
+        if raw in ("1", "y", "yes", "是", "true", "on"):
             return True
-        if raw in ("n", "no", "否", "0", "false"):
+        if raw in ("2", "n", "no", "否", "false", "off"):
             return False
-        print_fn("请输入 y 或 n。")
+        print_fn("请选择 1 或 2。")
 
 
 def collect_config(
@@ -468,7 +489,7 @@ def collect_config(
         input_fn,
         print_fn,
         "邮箱域名",
-        existing_domain,
+        existing_domain or "example.com",
         required=True,
         validator=normalize_host,
     )
