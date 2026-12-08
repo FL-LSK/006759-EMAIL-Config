@@ -98,6 +98,35 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(cfg.worker_name, "mailconf-example-com")
         self.assertEqual(cfg.compatibility_date, "2026-12-08")
 
+    def test_default_demo_domain_is_example_com(self):
+        cfg = collect({"MX 主机": "mx1.example.com"})
+        self.assertEqual(cfg.domain, "example.com")
+        self.assertEqual(cfg.display_name, "example.com")
+        self.assertEqual(cfg.imap_host, "imap.example.com")
+
+    def test_numeric_selection(self):
+        cfg = collect(
+            {
+                "邮箱域名": "example.com",
+                "接收协议": "3",
+                "IMAP 加密方式": "2",
+                "POP3 加密方式": "3",
+                "SMTP 加密方式": "1",
+                "认证方式": "4",
+                "启用 MTA-STS": "2",
+            }
+        )
+        self.assertEqual(cfg.incoming, "both")
+        self.assertEqual(cfg.imap_socket, "STARTTLS")
+        self.assertEqual(cfg.imap_port, 143)
+        self.assertEqual(cfg.pop3_socket, "plain")
+        self.assertEqual(cfg.pop3_port, 110)
+        self.assertEqual(cfg.smtp_socket, "SSL")
+        self.assertEqual(cfg.smtp_port, 465)
+        self.assertEqual(cfg.auth, "NTLM")
+        self.assertFalse(cfg.mta_sts_enabled)
+        self.assertEqual(cfg.mx, [])
+
     def test_custom_values(self):
         cfg = collect(
             {
