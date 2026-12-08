@@ -968,6 +968,55 @@ def render_dev_vars(config: ScaffoldConfig) -> str:
     return "\n".join(lines) + "\n"
 
 
+def secret_mapping(config: ScaffoldConfig) -> dict[str, object]:
+    data: dict[str, object] = {
+        "MAIL_DOMAIN": config.domain,
+        "MAIL_DISPLAY_NAME": config.display_name,
+        "MAIL_INCOMING": config.incoming,
+        "MAIL_USERNAME": config.username,
+        "MAIL_AUTH": config.auth,
+    }
+    if config.incoming in ("imap", "both"):
+        data.update(
+            MAIL_IMAP_HOST=config.imap_host,
+            MAIL_IMAP_PORT=config.imap_port,
+            MAIL_IMAP_SOCKET=config.imap_socket,
+        )
+    if config.incoming in ("pop3", "both"):
+        data.update(
+            MAIL_POP3_HOST=config.pop3_host,
+            MAIL_POP3_PORT=config.pop3_port,
+            MAIL_POP3_SOCKET=config.pop3_socket,
+        )
+    data.update(
+        MAIL_SMTP_HOST=config.smtp_host,
+        MAIL_SMTP_PORT=config.smtp_port,
+        MAIL_SMTP_SOCKET=config.smtp_socket,
+    )
+    if config.autodiscover_email:
+        data["MAIL_AUTODISCOVER_EMAIL"] = config.autodiscover_email
+    if config.mta_sts_enabled:
+        data.update(
+            MAIL_MTA_STS_ENABLED=True,
+            MAIL_MX=",".join(config.mx),
+            MAIL_MTA_STS_MODE=config.mta_sts_mode,
+            MAIL_MTA_STS_MAX_AGE=config.mta_sts_max_age,
+        )
+        if config.mta_sts_id:
+            data["MAIL_MTA_STS_ID"] = config.mta_sts_id
+    else:
+        data["MAIL_MTA_STS_ENABLED"] = False
+    if config.tlsrpt:
+        data["MAIL_TLSRPT"] = config.tlsrpt
+    data["MAIL_EXTRA_HOSTS"] = ""
+    data["MAIL_ALLOW_ANY_HOST"] = False
+    return data
+
+
+def render_secret_json(config: ScaffoldConfig) -> str:
+    return json.dumps(secret_mapping(config), indent=2, ensure_ascii=False) + "\n"
+
+
 def write_generated(
     path: Path,
     content: str,
@@ -1037,6 +1086,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="本地变量文件路径（默认 .dev.vars）",
     )
     parser.add_argument(
+        "--secret-json",
+        type=Path,
+        default=Path("mailconf.config.json"),
+        help="运行时 JSON Secret 输出路径（默认 mailconf.config.json）",
+    )
+    parser.add_argument(
+        "--no-secret-json",
+        action="store_true",
+        help="不生成运行时 JSON Secret",
+    )
+    parser.add_argument(
         "--use-existing",
         action="store_true",
         help="把现有 .dev.vars / wrangler.jsonc 作为默认值（默认忽略）",
@@ -1087,6 +1147,15 @@ def main(argv: Sequence[str] | None = None) -> int:
                 input_fn=input,
                 print_fn=print,
             )
+        if not args.no_secret_json:
+            write_generated(
+                args.secret_json,
+                render_secret_json(config),
+                force=args.force,
+                dry_run=args.dry_run,
+                input_fn=input,
+                print_fn=print,
+            )
 
         print()
         print(f"Worker: {config.worker_name}")
@@ -1097,10 +1166,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("下一步:")
         print("  1. npm install")
         print("  2. npx wrangler login")
-        if args.no_dev_vars:
+        if args.no_secret_json:
             print("  3. 设置 Worker Secret（参考 README）")
         else:
-            print("  3. 将 .dev.vars 中的参数写入 Worker Secret（参考 README）")
+            print(
+                "  3. npx wrangler secret put MAILCONF_CONFIG < "
+                + str(args.secret_json)
+            )
         print("  4. npm run deploy")
         return 0
     except ScaffoldError as exc:
