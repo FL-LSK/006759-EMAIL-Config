@@ -9,7 +9,6 @@ import {
   renderAutoconfig,
   renderAutodiscover,
   renderMtaSts,
-  renderDnsTxt,
 } from "./render.js";
 
 const XML_TYPE = "text/xml; charset=utf-8";
@@ -18,16 +17,13 @@ const STS_TYPE = "text/plain; charset=us-ascii";
 const CACHE = "public, max-age=300";
 
 const METHODS = {
-  index: ["GET", "HEAD"],
   autoconfig: ["GET", "HEAD"],
   autodiscover: ["GET", "HEAD", "POST"],
   "mta-sts": ["GET", "HEAD"],
-  "dns-txt": ["GET", "HEAD"],
 };
 
 function matchRoute(pathname) {
   const path = pathname.toLowerCase();
-  if (path === "/") return "index";
   if (
     path === "/mail/config-v1.1.xml" ||
     path === "/.well-known/autoconfig/mail/config-v1.1.xml"
@@ -36,7 +32,6 @@ function matchRoute(pathname) {
   }
   if (path === "/autodiscover/autodiscover.xml") return "autodiscover";
   if (path === "/.well-known/mta-sts.txt") return "mta-sts";
-  if (path === "/dns-txt.txt") return "dns-txt";
   return null;
 }
 
@@ -80,26 +75,6 @@ function plain(request, body, status, allow = "") {
   });
 }
 
-function renderIndex(cfg) {
-  const lines = [
-    `mailconf · ${cfg.domain}`,
-    "",
-    "GET       /mail/config-v1.1.xml",
-    "GET       /.well-known/autoconfig/mail/config-v1.1.xml",
-    "GET|POST  /autodiscover/autodiscover.xml",
-  ];
-  if (cfg.mode) {
-    lines.push("GET       /.well-known/mta-sts.txt");
-  }
-  if (cfg.mode || cfg.tlsrpt) {
-    lines.push("GET       /dns-txt.txt");
-  }
-  if (cfg.mode) {
-    lines.push("", `MTA-STS mode: ${cfg.mode}`);
-  }
-  return lines.join("\n") + "\n";
-}
-
 export default {
   /**
    * @param {Request} request
@@ -139,13 +114,8 @@ export default {
         case "mta-sts":
           if (!cfg.mode) return plain(request, "not found\n", 404);
           return response(request, renderMtaSts(cfg), STS_TYPE);
-        case "dns-txt":
-          if (!cfg.mode && !cfg.tlsrpt) return plain(request, "not found\n", 404);
-          return response(request, await renderDnsTxt(cfg), TEXT_TYPE);
         default:
-          return response(request, renderIndex(cfg), TEXT_TYPE, {
-            cache: "no-store",
-          });
+          return plain(request, "not found\n", 404);
       }
     } catch (error) {
       if (error instanceof MailconfError) {
