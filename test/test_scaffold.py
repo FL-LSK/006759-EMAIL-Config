@@ -97,7 +97,6 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(cfg.mta_sts_max_age, 86400)
         self.assertEqual(cfg.worker_name, "mailconf-example-com")
         self.assertEqual(cfg.compatibility_date, "2026-12-08")
-        self.assertFalse(cfg.include_main_paths)
 
     def test_custom_values(self):
         cfg = collect(
@@ -120,7 +119,6 @@ class CollectTests(unittest.TestCase):
                 "TLS-RPT": "tls@example.com",
                 "Autodiscover": "user@bücher.example",
                 "Worker 名称": "MailConf-Test",
-                "主域路径": "y",
             }
         )
         self.assertEqual(cfg.domain, "xn--bcher-kva.example")
@@ -138,7 +136,6 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(cfg.tlsrpt, "tls@example.com")
         self.assertEqual(cfg.autodiscover_email, "user@xn--bcher-kva.example")
         self.assertEqual(cfg.worker_name, "mailconf-test")
-        self.assertTrue(cfg.include_main_paths)
 
     def test_enforce_max_age_default(self):
         cfg = collect(
@@ -198,16 +195,10 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(cfg.imap_host, "imap.new.example")
         self.assertEqual(cfg.mx, ["mx.new.example"])
 
-    def test_wrangler_name_and_paths_are_reused(self):
+    def test_wrangler_name_and_date_are_reused(self):
         wrangler = {
             "name": "mailconf",
             "compatibility_date": "2025-01-01",
-            "routes": [
-                {
-                    "pattern": "example.com/.well-known/autoconfig/*",
-                    "zone_name": "example.com",
-                }
-            ],
         }
         cfg = collect(
             {"邮箱域名": "example.com", "MX 主机": "mx1.example.com"},
@@ -215,7 +206,6 @@ class CollectTests(unittest.TestCase):
         )
         self.assertEqual(cfg.worker_name, "mailconf")
         self.assertEqual(cfg.compatibility_date, "2025-01-01")
-        self.assertTrue(cfg.include_main_paths)
 
 
 class RenderTests(unittest.TestCase):
@@ -224,8 +214,9 @@ class RenderTests(unittest.TestCase):
 
     def test_build_routes(self):
         cfg = self.make_config()
+        routes = scaffold.build_routes(cfg)
         self.assertEqual(
-            scaffold.build_routes(cfg),
+            routes,
             [
                 {
                     "pattern": "autoconfig.example.com",
@@ -241,10 +232,9 @@ class RenderTests(unittest.TestCase):
                 },
             ],
         )
-        cfg.include_main_paths = True
-        routes = scaffold.build_routes(cfg)
-        self.assertEqual(len(routes), 6)
-        self.assertEqual(routes[3]["zone_name"], "example.com")
+        patterns = " ".join(str(route["pattern"]) for route in routes)
+        self.assertNotIn("dns-txt.txt", patterns)
+        self.assertNotIn("example.com/.well-known", patterns)
 
     def test_disabled_mta_has_no_sts_route(self):
         cfg = collect(
