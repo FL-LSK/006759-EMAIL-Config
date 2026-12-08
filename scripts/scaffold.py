@@ -10,12 +10,25 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import os
 import re
+import select
 import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Callable, Sequence
+
+try:
+    import termios
+    import tty
+except ImportError:  # pragma: no cover - 非 POSIX 环境回退到数字菜单
+    termios = None
+    tty = None
+
+TERM_ERRORS: tuple[type[BaseException], ...] = (OSError,)
+if termios is not None:
+    TERM_ERRORS = (OSError, termios.error)
 
 VERSION = "1.0.0"
 
@@ -389,17 +402,130 @@ def _ask_text(
         return value
 
 
-def _ask_choice(
+def _can_interactive(input_fn: Callable[[str], str]) -> bool:
+    return (
+        input_fn is input
+        and termios is not None
+        and tty is not None
+        and os.name == "posix"
+        and sys.stdin.isatty()
+        and sys.stdout.isatty()
+        and os.environ.get("TERM", "") != "dumb"
+    )
+
+
+def _menu_lines(label: str, choices: Sequence[str], selected: int) -> list[str]:
+    lines = [f"{label}:"]
+    for index, choice in enumerate(choices):
+        if index == selected:
+            lines.append(f"\x1b[7m❯ {choice}\x1b[0m")
+        else:
+            lines.append(f"  {choice}")
+    lines.append("\x1b[2m↑/↓ 选择，Enter 确认\x1b[0m")
+    return lines
+
+
+def _move_selection(selected: int, key: str, count: int) -> int:
+    if key == "up":
+        return (selected - 1) % count
+    if key == "down":
+        return (selected + 1) % count
+    if key == "home":
+        return 0
+    if key == "end":
+        return count - 1
+    return selected
+
+
+def _read_key(fd: int) -> str:
+    data = os.read(fd, 1)
+    if not data:
+        return ""
+    if data == b"\x03":
+        raise KeyboardInterrupt
+    if data == b"\x1b":
+        sequence = data
+        while True:
+            ready, _, _ = select.select([fd], [], [], 0.02)
+            if not ready:
+                break
+            sequence += os.read(fd, 1)
+            if len(sequence) >= 3:
+                break
+        if sequence in (b"\x1b[A", b"\x1bOA"):
+            return "up"
+        if sequence in (b"\x1b[B", b"\x1bOB"):
+            return "down"
+        if sequence in (b"\x1b[H", b"\x1bOH"):
+            return "home"
+        if sequence in (b"\x1b[F", b"\x1bOF"):
+            return "end"
+        return "escape"
+    if data in (b"\r", b"\n"):
+        return "enter"
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+
+
+def _draw_menu(lines: Sequence[str], first: bool) -> None:
+    if not first:
+        sys.stdout.write(f"\x1b[{len(lines)}A")
+    for line in lines:
+        sys.stdout.write("\x1b[2K" + line + "\n")
+    sys.stdout.flush()
+
+
+def _interactive_select(
+    label: str, choices: Sequence[str], default_index: int
+) -> int:
+    fd = sys.stdin.fileno()
+    old_settings = termios.tcgetattr(fd)
+    selected = default_index - 1
+    lines = _menu_lines(label, choices, selected)
+    try:
+        tty.setcbreak(fd)
+        sys.stdout.write("\x1b[?25l")
+        _draw_menu(lines, first=True)
+        while True:
+            key = _read_key(fd)
+            if key in ("up", "down", "home", "end"):
+                selected = _move_selection(selected, key, len(choices))
+                lines = _menu_lines(label, choices, selected)
+                _draw_menu(lines, first=False)
+            elif key == "enter":
+                return selected
+            elif key.isdigit():
+                index = int(key) - 1
+                if 0 <= index < len(choices):
+                    selected = index
+                    lines = _menu_lines(label, choices, selected)
+                    _draw_menu(lines, first=False)
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+        sys.stdout.write("\x1b[?25h")
+        sys.stdout.flush()
+
+
+def _choose(
     input_fn: Callable[[str], str],
     print_fn: Callable[[str], None],
     label: str,
     choices: Sequence[str],
     default: str,
     normalizer: Callable[[str], str],
-) -> str:
+) -> int:
     if default not in choices:
         default = choices[0]
     default_index = choices.index(default) + 1
+
+    if _can_interactive(input_fn):
+        try:
+            return _interactive_select(label, choices, default_index)
+        except TERM_ERRORS:
+            pass
+
     menu = [f"{label}:"]
     for index, choice in enumerate(choices, 1):
         suffix = " (默认)" if choice == default else ""
@@ -410,11 +536,11 @@ def _ask_choice(
     while True:
         raw = input_fn(prompt).strip()
         if not raw:
-            return choices[default_index - 1]
+            return default_index - 1
         if raw.isdigit():
             index = int(raw)
             if 1 <= index <= len(choices):
-                return choices[index - 1]
+                return index - 1
             print_fn(f"请输入 1..{len(choices)} 之间的序号。")
             continue
         try:
@@ -423,8 +549,19 @@ def _ask_choice(
             print_fn(str(exc))
             continue
         if result in choices:
-            return result
+            return choices.index(result)
         print_fn(f"请输入序号或选项值: {', '.join(choices)}")
+
+
+def _ask_choice(
+    input_fn: Callable[[str], str],
+    print_fn: Callable[[str], None],
+    label: str,
+    choices: Sequence[str],
+    default: str,
+    normalizer: Callable[[str], str],
+) -> str:
+    return choices[_choose(input_fn, print_fn, label, choices, default, normalizer)]
 
 
 def _ask_int(
@@ -449,28 +586,30 @@ def _ask_int(
         return number
 
 
+def _bool_normalizer(value: str) -> str:
+    key = value.strip().lower()
+    if key in ("1", "y", "yes", "是", "true", "on"):
+        return "是"
+    if key in ("2", "n", "no", "否", "false", "off"):
+        return "否"
+    raise ScaffoldError("请选择 1 或 2")
+
+
 def _ask_bool(
     input_fn: Callable[[str], str],
     print_fn: Callable[[str], None],
     label: str,
     default: bool,
 ) -> bool:
-    default_index = 1 if default else 2
-    menu = [
-        f"{label}:",
-        f"  1) 是{' (默认)' if default else ''}",
-        f"  2) 否{' (默认)' if not default else ''}",
-    ]
-    prompt = "\n".join(menu) + f"\n请选择 [1-2] [{default_index}]: "
-    while True:
-        raw = input_fn(prompt).strip().lower()
-        if not raw:
-            return default
-        if raw in ("1", "y", "yes", "是", "true", "on"):
-            return True
-        if raw in ("2", "n", "no", "否", "false", "off"):
-            return False
-        print_fn("请选择 1 或 2。")
+    index = _choose(
+        input_fn,
+        print_fn,
+        label,
+        ("是", "否"),
+        "是" if default else "否",
+        _bool_normalizer,
+    )
+    return index == 0
 
 
 def collect_config(
@@ -518,33 +657,92 @@ def collect_config(
     )
 
     def ask_server(prefix: str, kind: str, default_socket: str) -> tuple[str, int, str]:
-        host_key = f"MAIL_{prefix.upper()}_HOST"
-        socket_key = f"MAIL_{prefix.upper()}_SOCKET"
-        port_key = f"MAIL_{prefix.upper()}_PORT"
+        name = prefix.upper()
+        host_key = f"MAIL_{name}_HOST"
+        socket_key = f"MAIL_{name}_SOCKET"
+        port_key = f"MAIL_{name}_PORT"
         host = _ask_text(
             input_fn,
             print_fn,
-            f"{prefix.upper()} 主机",
+            f"{name} 主机",
             ex(host_key) or f"{prefix}.{domain}",
             required=True,
             validator=normalize_host,
         )
-        socket = _ask_choice(
+
+        env = existing if same_domain else {}
+        existing_socket = _existing_socket(env, socket_key, default_socket)
+        existing_port = _existing_port(
+            env, port_key, default_port(kind, existing_socket)
+        )
+
+        custom_label = "自定义端口…"
+        option_labels = [
+            f"{socket}（端口 {default_port(kind, socket)}）" for socket in SOCKETS
+        ]
+        label_for_socket = dict(zip(SOCKETS, option_labels))
+        choices = [*option_labels, custom_label]
+
+        def normalize_connection(value: str) -> str:
+            key = value.strip().lower()
+            if key in ("自定义", "自定义端口", "custom", "custom port"):
+                return custom_label
+            if key in ("ssl", "tls"):
+                return label_for_socket["SSL"]
+            if key == "starttls":
+                return label_for_socket["STARTTLS"]
+            if key == "plain":
+                return label_for_socket["plain"]
+            stripped = value.strip()
+            if stripped in choices:
+                return stripped
+            raise ScaffoldError(
+                "请选择序号，或输入 SSL / STARTTLS / plain / 自定义端口"
+            )
+
+        default_label = custom_label
+        for socket in SOCKETS:
+            if (
+                socket == existing_socket
+                and default_port(kind, socket) == existing_port
+            ):
+                default_label = label_for_socket[socket]
+                break
+
+        choice = _ask_choice(
             input_fn,
             print_fn,
-            f"{prefix.upper()} 加密方式",
-            SOCKETS,
-            _existing_socket(existing if same_domain else {}, socket_key, default_socket),
-            normalize_socket,
+            f"{name} 加密方式",
+            choices,
+            default_label,
+            normalize_connection,
         )
-        port = _ask_int(
-            input_fn,
-            print_fn,
-            f"{prefix.upper()} 端口",
-            _existing_port(existing if same_domain else {}, port_key, default_port(kind, socket)),
-            1,
-            65535,
-        )
+        if choice == custom_label:
+            socket = _ask_choice(
+                input_fn,
+                print_fn,
+                f"{name} 自定义加密方式",
+                SOCKETS,
+                existing_socket,
+                normalize_socket,
+            )
+            port_default = (
+                existing_port
+                if existing_socket == socket and existing_port
+                else default_port(kind, socket)
+            )
+            port = _ask_int(
+                input_fn,
+                print_fn,
+                f"{name} 自定义端口",
+                port_default,
+                1,
+                65535,
+            )
+        else:
+            index = option_labels.index(choice)
+            socket = SOCKETS[index]
+            port = default_port(kind, socket)
         return host, port, socket
 
     if incoming in ("imap", "both"):
