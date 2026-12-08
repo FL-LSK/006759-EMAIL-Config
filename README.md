@@ -26,11 +26,35 @@ Secret（或环境变量）中，Worker 在收到请求时即时生成并返回�
 | `/` | 纯文本端点索引 |
 
 路径大小写不敏感（`/Autodiscover/Autodiscover.xml` 也可以）。响应默认
-`Cache-Control: public, max-age=300`。
+`Cache-Control: public, max-age=300`。主域路径需要额外绑定对应的 Worker
+路由；默认推荐只绑定三个子域，见部署章节。
+
+## 快速配置（脚手架）
+
+使用 Python 脚手架交互式生成配置，避免手写 `wrangler.jsonc` 和 `.dev.vars`：
+
+```bash
+python3 scripts/scaffold.py
+```
+
+它会询问邮箱域名、IMAP/POP3/SMTP、MX、MTA-STS 等参数，并生成：
+
+- `wrangler.jsonc`：Worker 名称、三个子域的自定义域路由；可选主域路径
+- `.dev.vars`：本地开发参数，已被 `.gitignore` 忽略
+
+再次运行时会把现有 `wrangler.jsonc` 和 `.dev.vars` 作为默认值。常用选项：
+
+```bash
+python3 scripts/scaffold.py --dry-run      # 只预览，不写入
+python3 scripts/scaffold.py --force        # 覆盖已有文件，不再询问
+python3 scripts/scaffold.py --no-dev-vars  # 只生成 wrangler.jsonc
+```
+
+生成后继续下面的部署步骤。
 
 ## 部署
 
-环境要求：Node.js 20+、Cloudflare 账号，且域名已托管在 Cloudflare。
+环境要求：Node.js 20+、Python 3.10+（脚手架）、Cloudflare 账号，且域名已托管在 Cloudflare。
 
 ```bash
 npm install
@@ -47,10 +71,11 @@ npx wrangler secret put MAIL_MX       # 例如 mx1.example.com,mx2.example.com
 ```
 
 其余参数都有默认值，按需添加（完整列表见下文）。也可以从 `.dev.vars`
-批量导入（下面是 bash 语法；fish 用户可逐条执行 `npx wrangler secret put <名称>`）：
+批量导入（下面是 bash 语法；fish 用户可逐条执行 `npx wrangler secret put <名称>`）。
+如果用脚手架生成了 `.dev.vars`，直接执行循环；否则先复制示例再编辑：
 
 ```bash
-cp .dev.vars.example .dev.vars
+cp .dev.vars.example .dev.vars   # 已用脚手架生成时跳过
 # 编辑 .dev.vars 后执行；值不要加引号，空值会被跳过
 while IFS= read -r line; do
   [[ -z "$line" || "$line" == \#* ]] && continue
@@ -68,8 +93,6 @@ done < .dev.vars
 
 ```jsonc
 "routes": [
-  { "pattern": "example.com/.well-known/autoconfig/*", "zone_name": "example.com" },
-  { "pattern": "example.com/autodiscover/*", "zone_name": "example.com" },
   { "pattern": "autoconfig.example.com", "custom_domain": true },
   { "pattern": "autodiscover.example.com", "custom_domain": true },
   { "pattern": "mta-sts.example.com", "custom_domain": true }
@@ -78,9 +101,10 @@ done < .dev.vars
 
 注意：
 
-- 主域只绑定 `/.well-known/autoconfig/*` 和 `/autodiscover/*` 两个路径，
-  **不要**写成 `example.com/*`，否则会接管主域的所有请求；也不要用更宽的
-  `/.well-known/*`，以免影响其他 well-known 端点。
+- 上面的示例只绑定三个子域。若还需要主域路径，可追加
+  `example.com/.well-known/autoconfig/*`、`example.com/autodiscover/*`、
+  `example.com/dns-txt.txt` 的 `zone_name` 路由；**不要**写成
+  `example.com/*`，也不要用更宽的 `/.well-known/*`，以免影响其他端点。
 - 三个 `custom_domain` 会由 Cloudflare 自动创建 DNS 记录和证书。
 - 不绑定自定义域也可以先部署到 `*.workers.dev` 调试（Host 校验默认放行）。
   若不希望继续公开 `workers.dev` 地址，可把 `workers_dev` 设为 `false`。
@@ -93,7 +117,8 @@ npm run deploy
 
 ### 4. 添加 DNS TXT 记录
 
-部署后访问 `https://<你的域名>/dns-txt.txt`，把输出中的记录添加到 DNS：
+部署后访问 `https://autoconfig.<domain>/dns-txt.txt`（或任意已绑定的子域；
+如果添加了主域 `/dns-txt.txt` 路由，也可以用主域），把输出中的记录添加到 DNS：
 
 ```text
 ; example.com 的 MTA-STS / TLS-RPT TXT 记录
@@ -194,11 +219,14 @@ dist/
 ## 测试
 
 ```bash
-npm test
+npm test          # Worker JS 测试
+npm run test:py   # 脚手架 Python 测试
+npm run test:all  # 全部
 ```
 
-测试只依赖 Node.js 内置模块（`node:test`、`node:crypto`），覆盖参数校验、
+JS 测试只依赖 Node.js 内置模块（`node:test`、`node:crypto`），覆盖参数校验、
 四种文件渲染、Worker 路由、Host 校验、HEAD/405 处理和构建脚本。
+Python 脚手架测试只依赖标准库，覆盖输入校验、默认值、路由与文件生成。
 生成的策略内容与旧版 Python 实现逐字节一致。
 
 ## 目录结构
@@ -210,9 +238,11 @@ src/
 ├── render.js    # 用节点树构造 autoconfig / autodiscover，并渲染 MTA-STS / DNS
 └── index.js     # Worker 入口与路由
 scripts/
-└── build.js     # 可选：本地静态构建
+├── build.js     # 可选：本地静态构建
+└── scaffold.py  # 交互式生成 wrangler.jsonc / .dev.vars
 test/
-└── *.test.js
+├── *.test.js
+└── test_scaffold.py
 wrangler.jsonc
 .dev.vars.example
 ```
