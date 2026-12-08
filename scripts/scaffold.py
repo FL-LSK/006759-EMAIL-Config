@@ -215,7 +215,6 @@ class ScaffoldConfig:
     mta_sts_id: str
     tlsrpt: str
     worker_name: str
-    include_main_paths: bool
     compatibility_date: str
 
 
@@ -643,21 +642,6 @@ def collect_config(
         validator=normalize_worker_name,
     )
 
-    include_main_default = False
-    routes = wrangler.get("routes")
-    if isinstance(routes, list):
-        include_main_default = any(
-            isinstance(route, dict)
-            and "well-known/autoconfig" in str(route.get("pattern", ""))
-            for route in routes
-        )
-    include_main_paths = _ask_bool(
-        input_fn,
-        print_fn,
-        "是否同时绑定主域路径（autoconfig/autodiscover/dns-txt）",
-        include_main_default,
-    )
-
     compatibility_date = str(wrangler.get("compatibility_date") or "").strip()
     if not DATE_RE.match(compatibility_date):
         compatibility_date = today or date.today().isoformat()
@@ -685,7 +669,6 @@ def collect_config(
         mta_sts_id=mta_sts_id,
         tlsrpt=tlsrpt,
         worker_name=worker_name,
-        include_main_paths=include_main_paths,
         compatibility_date=compatibility_date,
     )
 
@@ -697,23 +680,6 @@ def build_routes(config: ScaffoldConfig) -> list[dict[str, object]]:
     ]
     if config.mta_sts_enabled:
         routes.append({"pattern": f"mta-sts.{config.domain}", "custom_domain": True})
-    if config.include_main_paths:
-        routes.extend(
-            [
-                {
-                    "pattern": f"{config.domain}/.well-known/autoconfig/*",
-                    "zone_name": config.domain,
-                },
-                {
-                    "pattern": f"{config.domain}/autodiscover/*",
-                    "zone_name": config.domain,
-                },
-                {
-                    "pattern": f"{config.domain}/dns-txt.txt",
-                    "zone_name": config.domain,
-                },
-            ]
-        )
     return routes
 
 
