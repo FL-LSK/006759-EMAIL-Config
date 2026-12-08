@@ -69,25 +69,17 @@ test("mta-sts 子域返回使用 CRLF 的策略", async () => {
   assert.ok(body.includes("mode: testing\r\n"));
 });
 
-test("dns-txt 返回可粘贴的 TXT 记录", async () => {
-  const env = { ...BASE, MAIL_TLSRPT: "tlsrpt@example.com" };
-  const res = await call("https://example.com/dns-txt.txt", {}, env);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get("content-type"), "text/plain; charset=utf-8");
-  const body = await res.text();
-  assert.ok(body.includes('_mta-sts.example.com. 300 IN TXT "v=STSv1; id='));
-  assert.ok(body.includes("rua=mailto:tlsrpt@example.com"));
-});
-
-test("根路径返回端点索引", async () => {
-  const res = await request("https://example.com/");
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get("cache-control"), "no-store");
-  const body = await res.text();
-  assert.ok(body.includes("/mail/config-v1.1.xml"));
-  assert.ok(body.includes("/.well-known/mta-sts.txt"));
-  assert.ok(body.includes("/dns-txt.txt"));
-  assert.ok(body.includes("MTA-STS mode: testing"));
+test("dns-txt 和根路径已移除", async () => {
+  const withTlsRpt = { ...BASE, MAIL_TLSRPT: "tlsrpt@example.com" };
+  assert.equal((await request("https://example.com/")).status, 404);
+  assert.equal(
+    (await call("https://example.com/dns-txt.txt", {}, withTlsRpt)).status,
+    404,
+  );
+  assert.equal(
+    (await request("https://autoconfig.example.com/dns-txt.txt")).status,
+    404,
+  );
 });
 
 test("未知路径返回 404", async () => {
@@ -139,24 +131,13 @@ test("MAIL_EXTRA_HOSTS 和 MAIL_ALLOW_ANY_HOST", async () => {
   );
 });
 
-test("关闭 MTA-STS 后策略返回 404，TXT 仍可单独提供 TLS-RPT", async () => {
+test("关闭 MTA-STS 后策略返回 404", async () => {
   const off = { MAIL_DOMAIN: "example.com", MAIL_MTA_STS_ENABLED: "false" };
   assert.equal(
     (await call("https://mta-sts.example.com/.well-known/mta-sts.txt", {}, off))
       .status,
     404,
   );
-  assert.equal(
-    (await call("https://example.com/dns-txt.txt", {}, off)).status,
-    404,
-  );
-
-  const withTlsRpt = { ...off, MAIL_TLSRPT: "tlsrpt@example.com" };
-  const res = await call("https://example.com/dns-txt.txt", {}, withTlsRpt);
-  assert.equal(res.status, 200);
-  const body = await res.text();
-  assert.ok(!body.includes("_mta-sts."));
-  assert.ok(body.includes("_smtp._tls.example.com."));
 });
 
 test("不支持的方法返回 405 和 Allow", async () => {
@@ -166,9 +147,6 @@ test("不支持的方法返回 405 和 Allow", async () => {
   );
   assert.equal(put.status, 405);
   assert.equal(put.headers.get("allow"), "GET, HEAD");
-
-  const post = await request("https://example.com/dns-txt.txt", "POST");
-  assert.equal(post.status, 405);
 
   const autodiscoverPut = await request(
     "https://autodiscover.example.com/autodiscover/autodiscover.xml",
