@@ -814,6 +814,14 @@ def write_generated(
     return True
 
 
+def load_defaults(
+    use_existing: bool, dev_vars: Path, wrangler: Path
+) -> tuple[dict[str, str], dict]:
+    if not use_existing:
+        return {}, {}
+    return load_env_file(dev_vars), load_wrangler(wrangler)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="交互式生成 mailconf Worker 的 wrangler 配置与本地变量"
@@ -830,6 +838,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path(".dev.vars"),
         help="本地变量文件路径（默认 .dev.vars）",
     )
+    parser.add_argument(
+        "--use-existing",
+        action="store_true",
+        help="把现有 .dev.vars / wrangler.jsonc 作为默认值（默认忽略）",
+    )
     parser.add_argument("--no-dev-vars", action="store_true", help="不生成 .dev.vars")
     parser.add_argument("--force", action="store_true", help="覆盖已有文件，不再询问")
     parser.add_argument("--dry-run", action="store_true", help="只打印结果，不写入")
@@ -840,8 +853,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        existing = load_env_file(args.dev_vars)
-        wrangler_base = load_wrangler(args.wrangler)
+        existing, wrangler_base = load_defaults(
+            args.use_existing, args.dev_vars, args.wrangler
+        )
         config = collect_config(existing=existing, wrangler=wrangler_base)
 
         existing_vars = wrangler_base.get("vars")
