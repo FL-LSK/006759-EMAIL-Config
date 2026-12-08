@@ -356,6 +356,37 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("MAIL_MX=", text)
         self.assertNotIn("MAIL_MTA_STS_MODE=", text)
 
+    def test_render_secret_json(self):
+        cfg = self.make_config()
+        data = json.loads(scaffold.render_secret_json(cfg))
+        self.assertEqual(data["MAIL_DOMAIN"], "example.com")
+        self.assertEqual(data["MAIL_IMAP_PORT"], 993)
+        self.assertIs(data["MAIL_MTA_STS_ENABLED"], True)
+        self.assertEqual(data["MAIL_MX"], "mx1.example.com")
+        self.assertIs(data["MAIL_ALLOW_ANY_HOST"], False)
+        self.assertNotIn("MAIL_POP3_HOST", data)
+
+    def test_render_secret_json_disabled_mta(self):
+        cfg = collect({"邮箱域名": "example.com", "启用 MTA-STS": "n"})
+        data = json.loads(scaffold.render_secret_json(cfg))
+        self.assertIs(data["MAIL_MTA_STS_ENABLED"], False)
+        self.assertNotIn("MAIL_MX", data)
+
+    def test_render_secret_json_optional_fields(self):
+        cfg = collect(
+            {
+                "邮箱域名": "example.com",
+                "接收协议": "both",
+                "MX 主机": "mx1.example.com",
+                "TLS-RPT": "tls@example.com",
+                "Autodiscover": "user@example.com",
+            }
+        )
+        data = json.loads(scaffold.render_secret_json(cfg))
+        self.assertEqual(data["MAIL_POP3_HOST"], "pop3.example.com")
+        self.assertEqual(data["MAIL_TLSRPT"], "tls@example.com")
+        self.assertEqual(data["MAIL_AUTODISCOVER_EMAIL"], "user@example.com")
+
 
 class FileTests(unittest.TestCase):
     def test_load_defaults_ignores_existing_by_default(self):

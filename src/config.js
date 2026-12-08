@@ -42,7 +42,49 @@ export class MailconfError extends Error {
 
 function envString(env, name) {
   const value = env?.[name];
-  return value === undefined || value === null ? "" : String(value).trim();
+  if (value === undefined || value === null) return "";
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item)).join(",");
+  }
+  return String(value).trim();
+}
+
+/**
+ * 把 MAILCONF_CONFIG 中的 JSON 展开为普通环境变量。
+ * JSON 优先于单独设置的 MAIL_* 变量，便于生产环境只维护一个 Secret。
+ * @param {Record<string, unknown>} [env]
+ * @returns {Record<string, unknown>}
+ */
+export function resolveEnv(env = {}) {
+  const source = env && typeof env === "object" ? env : {};
+  const raw = source.MAILCONF_CONFIG;
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return source;
+  }
+
+  let data;
+  try {
+    data = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch {
+    throw new MailconfError("MAILCONF_CONFIG 不是有效 JSON");
+  }
+  if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    throw new MailconfError("MAILCONF_CONFIG 必须是 JSON 对象");
+  }
+
+  const resolved = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (key !== "MAILCONF_CONFIG") resolved[key] = value;
+  }
+  for (const [key, value] of Object.entries(data)) {
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      throw new MailconfError(
+        `MAILCONF_CONFIG.${key} 必须是字符串、数字、布尔值或数组`,
+      );
+    }
+    resolved[key] = value;
+  }
+  return resolved;
 }
 
 function envBool(env, name, fallback) {
@@ -184,6 +226,8 @@ function unique(values) {
  * @returns {MailConfig}
  */
 export function loadConfig(env = {}) {
+  env = resolveEnv(env);
+
   const domain = normalizeHost(envString(env, "MAIL_DOMAIN"), "域名");
   const displayName = envString(env, "MAIL_DISPLAY_NAME") || domain;
 

@@ -11,8 +11,10 @@ Worker Secret / 环境变量中，Worker 收到请求时即时生成并返回配
 - 默认绑定 `autoconfig`、`autodiscover`，启用 MTA-STS 时增加 `mta-sts` 子域；
   不接管主域请求
 - 支持 IDN 域名、多 MX、IMAP / POP3 / SMTP 自定义端口和加密方式
+- 支持单个 `MAILCONF_CONFIG` JSON Secret，运行时加载全部参数
 - MTA-STS TXT `id` 根据策略内容自动生成，策略变更后自动变化
 - 提供纯 Python 交互式脚手架，支持方向键高亮菜单和端口合并选择
+- Worker 没有构建步骤，Cloudflare Workers Builds 可直接部署
 - Worker 和脚本的运行时逻辑只依赖标准库（部署需要 wrangler）
 
 ## 工作原理
@@ -30,8 +32,10 @@ Worker Secret / 环境变量
    src/index.js   按路径和 Host 返回 HTTP 响应
 ```
 
-每次请求都会重新读取当前配置，不访问数据库或外部存储。修改 Secret 后不需要
-重新构建；已下发的响应可能被缓存最多 5 分钟。
+配置可以来自单独的 `MAIL_*` 环境变量，也可以全部放进一个
+`MAILCONF_CONFIG` JSON Secret；后者优先。每次请求都会重新读取当前配置，
+不访问数据库或外部存储。修改 Secret 后不需要重新构建；已下发的响应可能被
+缓存最多 5 分钟。
 
 ## 生成内容
 
@@ -146,15 +150,22 @@ python3 scripts/scaffold.py --use-existing
 - MTA-STS 参数；禁用时写入 `MAIL_MTA_STS_ENABLED=false`
 - 可选的 `MAIL_AUTODISCOVER_EMAIL`、`MAIL_TLSRPT`
 
-`.dev.vars` 已被 `.gitignore` 忽略。`MAIL_EXTRA_HOSTS` 和
-`MAIL_ALLOW_ANY_HOST` 不在脚手架提示范围内，需要时手动追加。
+`mailconf.config.json`：
+
+- 单个 `MAILCONF_CONFIG` Secret 的 JSON 内容，包含上述全部参数
+- 生产环境只需要维护这一个 Secret
+- 已被 `.gitignore` 忽略
+
+`MAIL_EXTRA_HOSTS` 和 `MAIL_ALLOW_ANY_HOST` 不在脚手架提示范围内，需要时
+手动追加到 `.dev.vars` 或 JSON Secret。
 
 ### 覆盖与预览
 
 - 目标文件已存在时，脚手架会显示 diff，并询问是否覆盖
 - `--force`：直接覆盖，不再询问
 - `--dry-run`：只打印结果，不写入文件
-- `--no-dev-vars`：只生成 `wrangler.jsonc`
+- `--no-dev-vars`：不生成 `.dev.vars`
+- `--no-secret-json`：不生成 `mailconf.config.json`
 - 拒绝写入符号链接
 
 ### 常用选项
@@ -163,8 +174,10 @@ python3 scripts/scaffold.py --use-existing
 | --- | --- |
 | `--wrangler <path>` | wrangler 配置路径，默认 `wrangler.jsonc` |
 | `--dev-vars <path>` | 本地变量路径，默认 `.dev.vars` |
+| `--secret-json <path>` | JSON Secret 路径，默认 `mailconf.config.json` |
 | `--use-existing` | 读取现有 `.dev.vars` / `wrangler.jsonc` 作为默认值 |
 | `--no-dev-vars` | 不生成 `.dev.vars` |
+| `--no-secret-json` | 不生成 JSON Secret |
 | `--force` | 覆盖已有文件，不再询问 |
 | `--dry-run` | 只预览，不写入 |
 | `--version` | 显示版本 |
@@ -182,7 +195,34 @@ npx wrangler login
 
 ### 1. 设置参数（Secret）
 
-默认配置下最少需要两个参数：
+推荐使用单个 JSON Secret。脚手架会生成 `mailconf.config.json`：
+
+```bash
+npx wrangler secret put MAILCONF_CONFIG < mailconf.config.json
+```
+
+JSON 内容是一个对象，键名与环境变量相同，例如：
+
+```json
+{
+  "MAIL_DOMAIN": "example.com",
+  "MAIL_DISPLAY_NAME": "Example Mail",
+  "MAIL_IMAP_HOST": "imap.example.com",
+  "MAIL_IMAP_PORT": 993,
+  "MAIL_IMAP_SOCKET": "SSL",
+  "MAIL_SMTP_HOST": "smtp.example.com",
+  "MAIL_SMTP_PORT": 587,
+  "MAIL_SMTP_SOCKET": "STARTTLS",
+  "MAIL_MX": "mx1.example.com,mx2.example.com"
+}
+```
+
+- 值可以是字符串、数字、布尔值；`MAIL_MX` 和 `MAIL_EXTRA_HOSTS` 也可以是数组。
+- `MAILCONF_CONFIG` 优先于单独设置的 `MAIL_*` 变量。
+- 文件中只有域名、服务器地址等配置，不含邮箱密码；仍建议不要提交到仓库
+  （脚手架已把 `mailconf.config.json` 加入 `.gitignore`）。
+
+如果不想使用 JSON Secret，也可以单独设置。默认配置下最少两个参数：
 
 ```bash
 npx wrangler secret put MAIL_DOMAIN   # 例如 example.com
@@ -191,7 +231,7 @@ npx wrangler secret put MAIL_MX       # 例如 mx1.example.com,mx2.example.com
 
 其余参数都有默认值，按需添加（完整列表见下文）。
 
-如果已经用脚手架生成了 `.dev.vars`，可以批量导入；否则先从示例复制再编辑：
+也可以从 `.dev.vars` 批量导入；否则先从示例复制再编辑：
 
 ```bash
 cp .dev.vars.example .dev.vars   # 已用脚手架生成时跳过
@@ -239,6 +279,10 @@ done < .dev.vars
 npm run deploy
 ```
 
+> Cloudflare Workers Builds 会执行 `npm run build`。本项目的 `build` 是空操作
+> （只打印提示并成功退出），不需要构建期环境变量；本地生成静态文件请用
+> `npm run build:static`。
+
 部署失败时优先检查：
 
 - 子域是否已有冲突的 DNS 记录
@@ -254,13 +298,15 @@ npx wrangler tail
 ### 4. 添加 DNS TXT 记录
 
 MTA-STS 需要 `_mta-sts` TXT 记录，TLS-RPT 需要 `_smtp._tls` TXT 记录。
-Worker 不提供 `dns-txt.txt` 端点，使用本地构建脚本生成（确保 `.dev.vars` 中是
-部署时使用的参数）：
+Worker 不提供 `dns-txt.txt` 端点，使用本地构建脚本生成。推荐直接读取 JSON Secret：
 
 ```bash
-node scripts/build.js --env-file .dev.vars -o dist
+node scripts/build.js --config mailconf.config.json -o dist
 cat dist/dns-txt.txt
 ```
+
+如果使用 `.dev.vars`，把 `--config mailconf.config.json` 换成
+`--env-file .dev.vars`。
 
 输出示例：
 
@@ -291,8 +337,13 @@ dig +short TXT _smtp._tls.<domain>
 全部参数通过环境变量 / Secret 传入，名称区分大小写。除 `MAIL_DOMAIN`
 和（启用 MTA-STS 时的）`MAIL_MX` 外，其余均可省略。
 
+所有键也可以放进单个 `MAILCONF_CONFIG` JSON Secret；键名与下表相同，
+`MAIL_MX` / `MAIL_EXTRA_HOSTS` 可以使用数组。设置 JSON 后，它的值优先于
+单独设置的 `MAIL_*` 变量。
+
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
+| `MAILCONF_CONFIG` | 包含全部参数的 JSON Secret；优先于单独 `MAIL_*` 变量 | 不设置 |
 | `MAIL_DOMAIN` | 邮箱域名，必填；IDN 会转换为 punycode | — |
 | `MAIL_DISPLAY_NAME` | 客户端显示名 | 域名 |
 | `MAIL_INCOMING` | `imap`、`pop3`、`both` | `imap` |
@@ -371,16 +422,19 @@ Host 校验默认放行 `localhost`、`127.0.0.1`、`::1` 和 `*.workers.dev`。
 
 ## 本地静态构建（可选）
 
-Worker 本身不需要构建产物。如果需要检查文件内容、生成 DNS 记录，或把文件
-发布到普通静态服务器，可以运行：
+Worker 本身不需要构建产物；`npm run build` 只是 Cloudflare Workers Builds
+使用的空操作。需要本地生成静态文件时使用 `npm run build:static` 或直接运行脚本：
 
 ```bash
-node scripts/build.js --env-file .dev.vars -o dist
+npm run build:static -- --env-file .dev.vars -o dist
 # 或
-node scripts/build.js --config config.json -o dist
+npm run build:static -- --config mailconf.config.json -o dist
+# 或直接运行
+node scripts/build.js --config mailconf.config.json -o dist
 ```
 
-`config.json` 的键名与环境变量相同。参数优先级：
+`--config` 接受 JSON（键名与环境变量相同，`MAIL_MX` / `MAIL_EXTRA_HOSTS`
+可以使用数组）。参数优先级：
 
 ```text
 --config  >  --env-file  >  进程环境变量中的 MAIL_*
@@ -404,14 +458,15 @@ dist/
 ## 测试
 
 ```bash
-npm test          # Worker JS 测试，64 个
-npm run test:py   # 脚手架 Python 测试，27 个
+npm test          # Worker JS 测试，68 个
+npm run test:py   # 脚手架 Python 测试，30 个
 npm run test:all  # 全部
 ```
 
 JS 测试只依赖 Node.js 内置模块（`node:test`、`node:crypto`），覆盖：
 
 - 参数校验、IDN、端口和默认值
+- `MAILCONF_CONFIG` JSON Secret 解析与优先级
 - autoconfig / autodiscover XML 渲染
 - MTA-STS 策略、TXT id 和 DNS TXT
 - Worker 路由、Host 校验、HEAD / 405、配置错误
@@ -422,19 +477,20 @@ Python 测试只依赖标准库，覆盖：
 - 脚手架输入校验、默认值和现有配置读取
 - 固定选项菜单、高亮与方向键移动逻辑
 - 加密方式与固定端口组合
-- `wrangler.jsonc` / `.dev.vars` 渲染和覆盖行为
+- `wrangler.jsonc` / `.dev.vars` / `mailconf.config.json` 渲染和覆盖行为
+- JSON Secret 中的完整参数
 
 ## 项目结构
 
 ```text
 src/
-├── config.js    # 环境变量解析、校验和默认值
+├── config.js    # 环境变量 / MAILCONF_CONFIG 解析、校验和默认值
 ├── xml.js       # XML 节点构造与序列化
 ├── render.js    # autoconfig / autodiscover / MTA-STS / DNS TXT
 └── index.js     # Worker 入口、路由和 Host 校验
 scripts/
 ├── build.js     # 本地静态构建
-└── scaffold.py  # 交互式生成 wrangler.jsonc / .dev.vars
+└── scaffold.py  # 交互式生成 wrangler.jsonc / .dev.vars / JSON Secret
 test/
 ├── *.test.js    # Worker 和构建脚本测试
 └── test_scaffold.py
@@ -442,6 +498,8 @@ test/
 .onedev-buildspec.yml
 wrangler.jsonc
 .dev.vars.example
+.dev.vars                  # 本地开发配置（gitignored）
+mailconf.config.json       # 脚手架生成的 JSON Secret（gitignored）
 ```
 
 ## CI/CD（上游同步）
@@ -495,6 +553,8 @@ Job Secrets：
 ## 说明与限制
 
 - **一个 Worker 对应一个邮箱域名。** 多个域名请分别部署多个 Worker。
+- 推荐只维护 `MAILCONF_CONFIG` JSON Secret；如果同时存在单独的 `MAIL_*`
+  Secret，JSON 中的值优先。
 - 默认只绑定子域，不绑定根域路径；如果主域是网站，不会拦截主站请求。
 - MTA-STS 默认 `testing`。确认所有 MX 都支持 TLS 1.2+ 且证书正确后，再把
   `MAIL_MTA_STS_MODE` 改为 `enforce`。

@@ -1,5 +1,6 @@
 # 复制为 .dev.vars 后用于本地开发（.dev.vars 不会提交到 git）。
-# 部署时用 `wrangler secret put <名称>` 设置同名 Secret。
+# 部署时可以用单个 MAILCONF_CONFIG JSON Secret（见 README），
+# 也可以用 `wrangler secret put <名称>` 设置同名 Secret。
 
 # 必填
 MAIL_DOMAIN=example.com
