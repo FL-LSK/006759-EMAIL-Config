@@ -10,7 +10,7 @@ Secret（或环境变量）中，Worker 在收到请求时即时生成并返回�
 | `mta-sts.txt` | MTA-STS 策略，CRLF 换行，符合 RFC 8461 |
 | `dns-txt.txt` | `_mta-sts`、`_smtp._tls` 的 DNS TXT 记录 |
 
-同一个 Worker 可以同时服务主域和三个子域，不需要静态文件、构建产物或独立服务器。
+同一个 Worker 默认通过三个子域提供服务，不需要静态文件、构建产物或独立服务器。
 每次请求都会按当前 Secret 重新生成内容，改完参数后无需重新构建。
 
 ## 端点
@@ -18,16 +18,13 @@ Secret（或环境变量）中，Worker 在收到请求时即时生成并返回�
 | 请求 | 返回 |
 | --- | --- |
 | `https://autoconfig.<domain>/mail/config-v1.1.xml` | Thunderbird autoconfig |
-| `https://<domain>/.well-known/autoconfig/mail/config-v1.1.xml` | 同上 |
 | `https://autodiscover.<domain>/autodiscover/autodiscover.xml` | Outlook Autodiscover（GET / POST） |
-| `https://<domain>/autodiscover/autodiscover.xml` | 同上 |
 | `https://mta-sts.<domain>/.well-known/mta-sts.txt` | MTA-STS 策略 |
-| `/dns-txt.txt` | 可直接粘贴到 DNS 服务商的 TXT 记录（启用 MTA-STS 或 TLS-RPT 时） |
-| `/` | 纯文本端点索引 |
+| `https://autoconfig.<domain>/dns-txt.txt` | 可直接粘贴到 DNS 服务商的 TXT 记录（启用 MTA-STS 或 TLS-RPT 时） |
+| `https://autoconfig.<domain>/` | 纯文本端点索引 |
 
 路径大小写不敏感（`/Autodiscover/Autodiscover.xml` 也可以）。响应默认
-`Cache-Control: public, max-age=300`。主域路径需要额外绑定对应的 Worker
-路由；默认推荐只绑定三个子域，见部署章节。
+`Cache-Control: public, max-age=300`。默认只绑定三个子域，不绑定主域路径。
 
 ## 快速配置（脚手架）
 
@@ -39,7 +36,7 @@ python3 scripts/scaffold.py
 
 它会询问邮箱域名、IMAP/POP3/SMTP、MX、MTA-STS 等参数，并生成：
 
-- `wrangler.jsonc`：Worker 名称、三个子域的自定义域路由；可选主域路径
+- `wrangler.jsonc`：Worker 名称和三个子域的自定义域路由，不生成根域路由或 `dns-txt.txt` 路由
 - `.dev.vars`：本地开发参数，已被 `.gitignore` 忽略
 
 再次运行时会把现有 `wrangler.jsonc` 和 `.dev.vars` 作为默认值。常用选项：
@@ -101,10 +98,8 @@ done < .dev.vars
 
 注意：
 
-- 上面的示例只绑定三个子域。若还需要主域路径，可追加
-  `example.com/.well-known/autoconfig/*`、`example.com/autodiscover/*`、
-  `example.com/dns-txt.txt` 的 `zone_name` 路由；**不要**写成
-  `example.com/*`，也不要用更宽的 `/.well-known/*`，以免影响其他端点。
+- 只绑定三个子域，不要绑定根域路由；**不要**写成 `example.com/*`、
+  `example.com/.well-known/*` 等，以免影响主站的其他请求。
 - 三个 `custom_domain` 会由 Cloudflare 自动创建 DNS 记录和证书。
 - 不绑定自定义域也可以先部署到 `*.workers.dev` 调试（Host 校验默认放行）。
   若不希望继续公开 `workers.dev` 地址，可把 `workers_dev` 设为 `false`。
@@ -117,8 +112,8 @@ npm run deploy
 
 ### 4. 添加 DNS TXT 记录
 
-部署后访问 `https://autoconfig.<domain>/dns-txt.txt`（或任意已绑定的子域；
-如果添加了主域 `/dns-txt.txt` 路由，也可以用主域），把输出中的记录添加到 DNS：
+部署后访问 `https://autoconfig.<domain>/dns-txt.txt`（或任意已绑定的子域），
+把输出中的记录添加到 DNS：
 
 ```text
 ; example.com 的 MTA-STS / TLS-RPT TXT 记录
