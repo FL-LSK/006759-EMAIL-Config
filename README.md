@@ -42,8 +42,21 @@ python3 scripts/scaffold.py
 默认忽略现有 `wrangler.jsonc` 和 `.dev.vars`，始终从内置默认值开始，
 邮箱域名默认为 `example.com`；需要沿用现有值时加 `--use-existing`。
 
-固定选项（接收协议、加密方式、认证方式、MTA-STS 模式、是否启用 MTA-STS）
-使用数字菜单选择，直接回车采用默认值。常用选项：
+在支持方向键的终端中，固定选项使用 ↑/↓ 移动、Enter 确认，当前项会高亮显示；
+管道或非 TTY 环境自动回退为数字菜单，直接回车采用默认值。
+
+加密方式菜单会把协议和固定端口放在一起选择：
+
+```text
+IMAP 加密方式:
+  ❯ SSL（端口 993）
+    STARTTLS（端口 143）
+    plain（端口 143）
+    自定义端口…
+```
+
+选中即同时写入协议和端口；需要非标准端口时选择“自定义端口…”。
+常用选项：
 
 ```bash
 python3 scripts/scaffold.py --dry-run       # 只预览，不写入
