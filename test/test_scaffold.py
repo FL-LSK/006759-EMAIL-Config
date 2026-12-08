@@ -134,14 +134,17 @@ class CollectTests(unittest.TestCase):
                 "显示名称": "Bücher Mail",
                 "接收协议": "both",
                 "IMAP 主机": "imap.mail.example",
-                "IMAP 加密方式": "starttls",
-                "IMAP 端口": "1430",
+                "IMAP 加密方式": "自定义",
+                "IMAP 自定义加密方式": "starttls",
+                "IMAP 自定义端口": "1430",
                 "POP3 主机": "pop3.mail.example",
-                "POP3 加密方式": "ssl",
-                "POP3 端口": "9950",
+                "POP3 加密方式": "自定义",
+                "POP3 自定义加密方式": "ssl",
+                "POP3 自定义端口": "9950",
                 "SMTP 主机": "smtp.mail.example",
-                "SMTP 加密方式": "plain",
-                "SMTP 端口": "2525",
+                "SMTP 加密方式": "自定义",
+                "SMTP 自定义加密方式": "plain",
+                "SMTP 自定义端口": "2525",
                 "登录名模板": "%EMAILLOCALPART%",
                 "认证方式": "oauth2",
                 "启用 MTA-STS": "n",
@@ -224,6 +227,26 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(cfg.imap_host, "imap.new.example")
         self.assertEqual(cfg.mx, ["mx.new.example"])
 
+    def test_socket_menu_shows_fixed_ports(self):
+        prompts: list[str] = []
+
+        def respond(prompt: str) -> str:
+            prompts.append(prompt)
+            if "邮箱域名" in prompt:
+                return "example.com"
+            if "MX 主机" in prompt:
+                return "mx1.example.com"
+            return ""
+
+        scaffold.collect_config(
+            input_fn=respond,
+            print_fn=lambda _: None,
+            today="2026-12-08",
+        )
+        self.assertTrue(any("SSL（端口 993）" in prompt for prompt in prompts))
+        self.assertTrue(any("STARTTLS（端口 587）" in prompt for prompt in prompts))
+        self.assertTrue(any("自定义端口…" in prompt for prompt in prompts))
+
     def test_wrangler_name_and_date_are_reused(self):
         wrangler = {
             "name": "mailconf",
@@ -235,6 +258,22 @@ class CollectTests(unittest.TestCase):
         )
         self.assertEqual(cfg.worker_name, "mailconf")
         self.assertEqual(cfg.compatibility_date, "2025-01-01")
+
+
+class MenuTests(unittest.TestCase):
+    def test_menu_lines_highlight_selected(self):
+        lines = scaffold._menu_lines("选择", ["A", "B", "C"], 1)
+        self.assertEqual(lines[0], "选择:")
+        self.assertIn("\x1b[7m❯ B\x1b[0m", lines[2])
+        self.assertNotIn("\x1b[7m", lines[1])
+        self.assertIn("↑/↓", lines[-1])
+
+    def test_move_selection(self):
+        self.assertEqual(scaffold._move_selection(0, "up", 3), 2)
+        self.assertEqual(scaffold._move_selection(2, "down", 3), 0)
+        self.assertEqual(scaffold._move_selection(1, "home", 3), 0)
+        self.assertEqual(scaffold._move_selection(1, "end", 3), 2)
+        self.assertEqual(scaffold._move_selection(1, "enter", 3), 1)
 
 
 class RenderTests(unittest.TestCase):
