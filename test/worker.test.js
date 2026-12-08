@@ -163,6 +163,25 @@ test("HEAD 返回相同头部但没有正文", async () => {
   assert.equal(await res.text(), "");
 });
 
+test("MAILCONF_CONFIG JSON Secret 提供 Worker 配置", async () => {
+  const env = {
+    MAILCONF_CONFIG: JSON.stringify({
+      MAIL_DOMAIN: "example.com",
+      MAIL_MX: "mx1.example.com",
+      MAIL_IMAP_HOST: "imap.mail.example",
+      MAIL_SMTP_HOST: "smtp.mail.example",
+    }),
+  };
+  const res = await call(
+    "https://autoconfig.example.com/mail/config-v1.1.xml",
+    {},
+    env,
+  );
+  assert.equal(res.status, 200);
+  const body = await res.text();
+  assert.ok(body.includes("<hostname>imap.mail.example</hostname>"));
+});
+
 test("配置缺失时返回 500 并记录日志", async () => {
   const original = console.error;
   const logs = [];

@@ -235,3 +235,53 @@ test("MAIL_ALLOW_ANY_HOST 校验", () => {
 test("缺少 MAIL_DOMAIN 时报错", () => {
   assert.throws(() => loadConfig({}), MailconfError);
 });
+
+test("MAILCONF_CONFIG JSON Secret 提供完整配置", () => {
+  const cfg = loadConfig({
+    MAILCONF_CONFIG: JSON.stringify({
+      MAIL_DOMAIN: "example.com",
+      MAIL_DISPLAY_NAME: "Example Mail",
+      MAIL_IMAP_HOST: "imap.mail.example",
+      MAIL_SMTP_HOST: "smtp.mail.example",
+      MAIL_MX: ["mx1.example.com", "mx2.example.com"],
+      MAIL_MTA_STS_MODE: "enforce",
+      MAIL_TLSRPT: "tls@example.com",
+    }),
+  });
+  assert.equal(cfg.domain, "example.com");
+  assert.equal(cfg.displayName, "Example Mail");
+  assert.equal(cfg.imap.host, "imap.mail.example");
+  assert.equal(cfg.smtp.host, "smtp.mail.example");
+  assert.deepEqual(cfg.mx, ["mx1.example.com", "mx2.example.com"]);
+  assert.equal(cfg.mode, "enforce");
+  assert.equal(cfg.maxAge, 604800);
+  assert.equal(cfg.tlsrpt, "tls@example.com");
+});
+
+test("MAILCONF_CONFIG 优先于单独 MAIL_* 变量", () => {
+  const cfg = loadConfig({
+    MAIL_DOMAIN: "old.example",
+    MAIL_MX: "mx.old.example",
+    MAILCONF_CONFIG: JSON.stringify({
+      MAIL_DOMAIN: "new.example",
+      MAIL_MX: "mx.new.example",
+    }),
+  });
+  assert.equal(cfg.domain, "new.example");
+  assert.deepEqual(cfg.mx, ["mx.new.example"]);
+});
+
+test("MAILCONF_CONFIG 非法内容会报错", () => {
+  assert.throws(() => loadConfig({ MAILCONF_CONFIG: "{" }), MailconfError);
+  assert.throws(() => loadConfig({ MAILCONF_CONFIG: "[]" }), MailconfError);
+  assert.throws(
+    () =>
+      loadConfig({
+        MAILCONF_CONFIG: JSON.stringify({
+          MAIL_DOMAIN: "example.com",
+          NESTED: { a: 1 },
+        }),
+      }),
+    MailconfError,
+  );
+});
